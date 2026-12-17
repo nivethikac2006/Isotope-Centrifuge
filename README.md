@@ -1,0 +1,11 @@
+# Isotope Centrifuge (G1646)
+
+A 2D HTML5 Canvas adventure game set in cyclotron containment rings.
+
+## How to Play
+- **Move:** `WASD` or `Arrow Keys`
+- **Spin Density Drum:** `Space`, `E`, or `Mouse Click`
+- **Restart Level:** `R`
+
+## Objective
+Spin all density drums to separate mixed ores into outer collector rings across 6 levels before the central pressure gauge hits 100%, while avoiding decaying particle trails.
