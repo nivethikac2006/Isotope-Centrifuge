@@ -75,22 +75,24 @@
      1. STATE MANAGEMENT
      ======================================================================== */
   const SCREENS = Object.freeze({
-    MENU: "MENU",
+    MAIN_MENU: "MAIN_MENU",
     LEVEL_SELECT: "LEVEL_SELECT",
     INSTRUCTIONS: "INSTRUCTIONS",
     PLAYING: "PLAYING",
-    PAUSED: "PAUSED"
+    PAUSED: "PAUSED",
+    LEVEL_COMPLETE: "LEVEL_COMPLETE",
+    GAME_OVER: "GAME_OVER"
   });
 
   const LEVELS = [
-    { id: 1, name: "SECTOR I: ALPHA RING", speedMul: 1.0, spawnRate: 0.78, volatileChance: 0.25, color: "#00e5ff" },
-    { id: 2, name: "SECTOR II: BETA FLUX", speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, color: "#a855f7" },
-    { id: 3, name: "SECTOR III: GAMMA CORE", speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, color: "#ff8c00" },
-    { id: 4, name: "SECTOR IV: SINGULARITY", speedMul: 1.8, spawnRate: 0.4, volatileChance: 0.5, color: "#ff4d6d" }
+    { id: 1, name: "SECTOR I: ALPHA RING", targetScore: 800, speedMul: 1.0, spawnRate: 0.78, volatileChance: 0.25, color: "#00e5ff" },
+    { id: 2, name: "SECTOR II: BETA FLUX", targetScore: 1200, speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, color: "#a855f7" },
+    { id: 3, name: "SECTOR III: GAMMA CORE", targetScore: 1600, speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, color: "#ff8c00" },
+    { id: 4, name: "SECTOR IV: SINGULARITY", targetScore: 2000, speedMul: 1.8, spawnRate: 0.4, volatileChance: 0.5, color: "#ff4d6d" }
   ];
 
   const state = {
-    current: SCREENS.MENU,
+    current: SCREENS.MAIN_MENU,
     elapsedTime: 0,
     score: 0,
     stability: 100,
@@ -243,7 +245,7 @@
       w: 280,
       h: 50,
       accent: "#00e5ff",
-      action: () => transitionTo(SCREENS.MENU)
+      action: () => transitionTo(SCREENS.MAIN_MENU)
     });
     return cards;
   }
@@ -259,15 +261,124 @@
         w: 280,
         h: 50,
         accent: "#00e5ff",
-        action: () => transitionTo(SCREENS.MENU)
+        action: () => transitionTo(SCREENS.MAIN_MENU)
+      }
+    ];
+  }
+
+  function getPauseButtons() {
+    return [
+      {
+        id: "resume",
+        label: "RESUME",
+        sub: "CONTINUE CONTAINMENT",
+        x: CENTER_X - 150,
+        y: 310,
+        w: 300,
+        h: 54,
+        accent: "#00e5ff",
+        action: () => transitionTo(SCREENS.PLAYING)
+      },
+      {
+        id: "restart",
+        label: "RESTART LEVEL",
+        sub: "RESET SECTOR",
+        x: CENTER_X - 150,
+        y: 380,
+        w: 300,
+        h: 54,
+        accent: "#a855f7",
+        action: () => startLevel(state.currentLevel)
+      },
+      {
+        id: "menu",
+        label: "MAIN MENU",
+        sub: "ABORT TO LAB HUB",
+        x: CENTER_X - 150,
+        y: 450,
+        w: 300,
+        h: 54,
+        accent: "#ff8c00",
+        action: () => transitionTo(SCREENS.MAIN_MENU, () => resetSimulation())
+      }
+    ];
+  }
+
+  function getLevelCompleteButtons() {
+    const hasNext = state.currentLevel < LEVELS.length;
+    const buttons = [];
+    if (hasNext) {
+      buttons.push({
+        id: "next-level",
+        label: `NEXT: LEVEL ${state.currentLevel + 1}`,
+        sub: "ADVANCE TO NEXT SECTOR",
+        x: CENTER_X - 150,
+        y: 320,
+        w: 300,
+        h: 54,
+        accent: "#00e5ff",
+        action: () => startLevel(state.currentLevel + 1)
+      });
+    }
+    buttons.push({
+      id: "replay",
+      label: "REPLAY LEVEL",
+      sub: "REPEAT SECTOR",
+      x: CENTER_X - 150,
+      y: hasNext ? 390 : 320,
+      w: 300,
+      h: 54,
+      accent: "#a855f7",
+      action: () => startLevel(state.currentLevel)
+    });
+    buttons.push({
+      id: "menu",
+      label: "MAIN MENU",
+      sub: "RETURN TO LAB HUB",
+      x: CENTER_X - 150,
+      y: hasNext ? 460 : 390,
+      w: 300,
+      h: 54,
+      accent: "#ff8c00",
+      action: () => transitionTo(SCREENS.MAIN_MENU, () => resetSimulation())
+    });
+    return buttons;
+  }
+
+  function getGameOverButtons() {
+    return [
+      {
+        id: "retry",
+        label: "RETRY LEVEL",
+        sub: "REINITIALIZE SECTOR",
+        x: CENTER_X - 150,
+        y: 330,
+        w: 300,
+        h: 54,
+        accent: "#00e5ff",
+        action: () => startLevel(state.currentLevel)
+      },
+      {
+        id: "menu",
+        label: "MAIN MENU",
+        sub: "RETURN TO LAB HUB",
+        x: CENTER_X - 150,
+        y: 400,
+        w: 300,
+        h: 54,
+        accent: "#ff8c00",
+        action: () => transitionTo(SCREENS.MAIN_MENU, () => resetSimulation())
       }
     ];
   }
 
   function getActiveButtons() {
-    if (state.current === SCREENS.MENU) return getMenuButtons();
+    if (state.current === SCREENS.MAIN_MENU) return getMenuButtons();
     if (state.current === SCREENS.LEVEL_SELECT) return getLevelSelectButtons();
     if (state.current === SCREENS.INSTRUCTIONS) return getInstructionButtons();
+    if (state.current === SCREENS.PAUSED) return getPauseButtons();
+    if (state.current === SCREENS.LEVEL_COMPLETE) return getLevelCompleteButtons();
+    if (state.current === SCREENS.GAME_OVER) return getGameOverButtons();
     return [];
   }
 
@@ -304,23 +415,22 @@
     const key = event.key.toLowerCase();
     input.keys.add(key);
 
-    if (key === "enter" && state.current === SCREENS.MENU) {
+    if (key === "enter" && state.current === SCREENS.MAIN_MENU) {
       sound.click();
       startLevel(1);
     } else if (key === "p" || key === "escape") {
       if (state.current === SCREENS.PLAYING) {
-        state.current = SCREENS.PAUSED;
+        transitionTo(SCREENS.PAUSED);
       } else if (state.current === SCREENS.PAUSED) {
-        state.current = SCREENS.PLAYING;
+        transitionTo(SCREENS.PLAYING);
       } else if (state.current === SCREENS.LEVEL_SELECT || state.current === SCREENS.INSTRUCTIONS) {
         sound.click();
-        transitionTo(SCREENS.MENU);
+        transitionTo(SCREENS.MAIN_MENU);
       }
-    } else if (key === "r" && (state.current === SCREENS.PLAYING || state.current === SCREENS.PAUSED)) {
-      resetSimulation();
-      state.current = SCREENS.PLAYING;
-    } else if (key === "m" && state.current === SCREENS.PAUSED) {
-      transitionTo(SCREENS.MENU);
+    } else if (key === "r" && (state.current === SCREENS.PLAYING || state.current === SCREENS.PAUSED || state.current === SCREENS.GAME_OVER)) {
+      startLevel(state.currentLevel);
+    } else if (key === "m" && (state.current === SCREENS.PAUSED || state.current === SCREENS.LEVEL_COMPLETE || state.current === SCREENS.GAME_OVER)) {
+      transitionTo(SCREENS.MAIN_MENU, () => resetSimulation());
     }
   });
 
@@ -491,14 +601,20 @@
   }
 
   function updateGame(dt) {
+    updateButtonAnimations(dt);
+    updateTransition(dt);
+
+    // Freeze all gameplay animations, centrifuge rotation, and particle movement when paused
+    if (state.current === SCREENS.PAUSED) {
+      return;
+    }
+
     state.elapsedTime += dt;
     state.cyclotronAngle += dt * 0.45;
     state.secondaryAngle -= dt * 0.32;
     state.pulsePhase += dt * 2.5;
 
     updateBackgroundParticles(dt);
-    updateButtonAnimations(dt);
-    updateTransition(dt);
 
     if (state.current !== SCREENS.PLAYING) {
       return;
@@ -548,7 +664,9 @@
     handleCollisions();
 
     if (state.stability <= 0) {
-      transitionTo(SCREENS.MENU, () => resetSimulation());
+      transitionTo(SCREENS.GAME_OVER);
+    } else if (state.score >= lvl.targetScore) {
+      transitionTo(SCREENS.LEVEL_COMPLETE);
     }
   }
 
@@ -1016,19 +1134,57 @@
 
     if (state.current === SCREENS.PAUSED) {
       ctx.save();
-      ctx.fillStyle = "rgba(3, 8, 20, 0.68)";
+      ctx.fillStyle = "rgba(3, 8, 20, 0.72)";
       ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
       ctx.textAlign = "center";
       ctx.shadowColor = "#00e5ff";
       ctx.shadowBlur = 16;
       ctx.fillStyle = "#e6fbff";
       ctx.font = "bold 40px Consolas, monospace";
-      ctx.fillText("CONTAINMENT PAUSED", CENTER_X, CENTER_Y - 14);
+      ctx.fillText("CONTAINMENT PAUSED", CENTER_X, 240);
+      ctx.restore();
+
+      for (const btn of getPauseButtons()) {
+        renderButton(btn);
+      }
+    } else if (state.current === SCREENS.LEVEL_COMPLETE) {
+      ctx.save();
+      ctx.fillStyle = "rgba(3, 8, 20, 0.76)";
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      ctx.textAlign = "center";
+      ctx.shadowColor = "#00e5ff";
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = "#e6fbff";
+      ctx.font = "bold 42px Consolas, monospace";
+      ctx.fillText(`LEVEL ${state.currentLevel} COMPLETE`, CENTER_X, 230);
       ctx.shadowBlur = 0;
       ctx.fillStyle = "#00e5ff";
       ctx.font = "16px Consolas, monospace";
-      ctx.fillText("P / ESC: RESUME   •   M: MAIN MENU", CENTER_X, CENTER_Y + 28);
+      ctx.fillText(`YIELD SCORE: ${state.score}  •  STABILITY: ${state.stability}%`, CENTER_X, 272);
       ctx.restore();
+
+      for (const btn of getLevelCompleteButtons()) {
+        renderButton(btn);
+      }
+    } else if (state.current === SCREENS.GAME_OVER) {
+      ctx.save();
+      ctx.fillStyle = "rgba(18, 4, 12, 0.78)";
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      ctx.textAlign = "center";
+      ctx.shadowColor = "#ff8c00";
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = "#fff7ed";
+      ctx.font = "bold 44px Consolas, monospace";
+      ctx.fillText("CORE BREACH // GAME OVER", CENTER_X, 235);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#ff8c00";
+      ctx.font = "16px Consolas, monospace";
+      ctx.fillText(`FINAL YIELD SCORE: ${state.score}`, CENTER_X, 278);
+      ctx.restore();
+
+      for (const btn of getGameOverButtons()) {
+        renderButton(btn);
+      }
     }
   }
 
@@ -1044,7 +1200,7 @@
     renderLabBackground();
     renderCyclotronDecorations();
 
-    if (state.current === SCREENS.MENU) {
+    if (state.current === SCREENS.MAIN_MENU) {
       renderMainMenu();
     } else if (state.current === SCREENS.LEVEL_SELECT) {
       renderLevelSelect();
