@@ -78,6 +78,16 @@
     },
     hazard() {
       this.playTone(190, 0.2, "sawtooth", 0.09, 75);
+    },
+    levelComplete() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, 0.22, "triangle", 0.07), idx * 70);
+      });
+    },
+    gameOver() {
+      [260, 210, 150].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, 0.24, "sawtooth", 0.07, f * 0.75), idx * 90);
+      });
     }
   };
 
@@ -1082,8 +1092,10 @@
       state.collectedCounts.heavy;
 
     if (state.stability <= 0 || state.pressure >= 100) {
+      sound.gameOver();
       transitionTo(SCREENS.GAME_OVER);
     } else if (totalCollected >= lvl.targetOres) {
+      sound.levelComplete();
       transitionTo(SCREENS.LEVEL_COMPLETE);
     }
   }
