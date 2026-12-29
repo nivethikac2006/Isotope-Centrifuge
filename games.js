@@ -96,6 +96,11 @@
     elapsedTime: 0,
     score: 0,
     stability: 100,
+    collectedCounts: {
+      light: 0,
+      medium: 0,
+      heavy: 0
+    },
     currentLevel: 1,
     cyclotronAngle: 0,
     secondaryAngle: 0,
@@ -231,6 +236,7 @@
   function resetSimulation() {
     state.score = 0;
     state.stability = 100;
+    state.collectedCounts = { light: 0, medium: 0, heavy: 0 };
     state.spawnTimer = 0;
     state.decayTimer = 0;
     state.decayIntensity = 1.0;
@@ -726,7 +732,13 @@
     const maxR = rig.drumRadius - 4;
 
     for (const drum of rig.drums) {
+      const drumAngle = rig.angle + (drum.index * Math.PI * 2) / rig.drumCount;
+      const drumWorldX = rig.x + Math.cos(drumAngle) * rig.drumOrbitRadius;
+      const drumWorldY = rig.y + Math.sin(drumAngle) * rig.drumOrbitRadius;
+
       for (const ore of drum.ores) {
+        if (ore.collected) continue;
+
         const dist = Math.hypot(ore.x, ore.y) || 0.001;
         const nx = ore.x / dist;
         const ny = ore.y / dist;
@@ -753,6 +765,24 @@
           ore.y *= clampScale;
           ore.vx *= -0.35;
           ore.vy *= -0.35;
+        }
+
+        // Separation detection when rig is actively spinning
+        if (spinStrength >= 1.1) {
+          const normR = Math.min(1, newDist / maxR);
+          const inTargetZone =
+            (ore.category === "light" && normR <= 0.48) ||
+            (ore.category === "medium" && normR > 0.42 && normR < 0.82) ||
+            (ore.category === "heavy" && normR >= 0.78);
+
+          if (inTargetZone && Math.random() < dt * 0.65) {
+            ore.collected = true;
+            state.collectedCounts[ore.category] += 1;
+            state.score += 100;
+            state.stability = Math.min(100, state.stability + 1);
+            sound.collect();
+            spawnSparks(drumWorldX + ore.x, drumWorldY + ore.y, ore.color, 8);
+          }
         }
       }
     }
@@ -1329,6 +1359,7 @@
       const drum = rig.drums[i];
       if (drum) {
         for (const ore of drum.ores) {
+          if (ore.collected) continue;
           ctx.save();
           ctx.shadowColor = ore.color;
           ctx.shadowBlur = 6;
@@ -1438,6 +1469,19 @@
     const decayPct = Math.round(state.decayIntensity * 100);
     ctx.fillStyle = decayPct >= 50 ? "#00e5ff" : "#ff8c00";
     ctx.fillText(`HALF-LIFE   : ${decayPct}% (T½ ${state.halfLife}s)`, 38, 134);
+
+    // Collected ore counters
+    ctx.fillStyle = "rgba(6, 16, 36, 0.82)";
+    ctx.strokeStyle = "rgba(168, 85, 247, 0.45)";
+    ctx.fillRect(24, 164, 305, 42);
+    ctx.strokeRect(24, 164, 305, 42);
+    ctx.font = "bold 12px Consolas, monospace";
+    ctx.fillStyle = "#00e5ff";
+    ctx.fillText(`LIGHT: ${state.collectedCounts.light}`, 38, 189);
+    ctx.fillStyle = "#a855f7";
+    ctx.fillText(`MED: ${state.collectedCounts.medium}`, 132, 189);
+    ctx.fillStyle = "#ff8c00";
+    ctx.fillText(`HEAVY: ${state.collectedCounts.heavy}`, 220, 189);
 
     if (state.stability <= 40) {
       ctx.fillStyle = "#ff8c00";
