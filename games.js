@@ -1,6 +1,6 @@
 /* ==========================================================================
    G1646: ISOTOPE CENTRIFUGE
-   Core 2D HTML5 Canvas Game Foundation
+   Core 2D HTML5 Canvas Game Foundation + Futuristic Main Menu & Screens
    ========================================================================== */
 
 (() => {
@@ -15,37 +15,138 @@
   const CENTER_Y = LOGICAL_HEIGHT / 2;
 
   /* ========================================================================
+     AUDIO ENGINE (Web Audio API — Synthesized Sci-Fi SFX)
+     ======================================================================== */
+  const sound = {
+    enabled: true,
+    ctx: null,
+
+    ensureContext() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+    },
+
+    playTone(freq, duration, type = "sine", gainVal = 0.08, slideTo = null) {
+      if (!this.enabled) return;
+      this.ensureContext();
+      if (!this.ctx) return;
+
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+      }
+
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    },
+
+    hover() {
+      this.playTone(540, 0.05, "sine", 0.03, 680);
+    },
+    click() {
+      this.playTone(420, 0.09, "triangle", 0.08, 840);
+    },
+    collect() {
+      this.playTone(620, 0.12, "sine", 0.08, 1040);
+    },
+    hazard() {
+      this.playTone(190, 0.2, "sawtooth", 0.09, 75);
+    }
+  };
+
+  /* ========================================================================
      1. STATE MANAGEMENT
      ======================================================================== */
-  const GAME_STATES = Object.freeze({
+  const SCREENS = Object.freeze({
     MENU: "MENU",
+    LEVEL_SELECT: "LEVEL_SELECT",
+    INSTRUCTIONS: "INSTRUCTIONS",
     PLAYING: "PLAYING",
     PAUSED: "PAUSED"
   });
 
+  const LEVELS = [
+    { id: 1, name: "SECTOR I: ALPHA RING", speedMul: 1.0, spawnRate: 0.78, volatileChance: 0.25, color: "#00e5ff" },
+    { id: 2, name: "SECTOR II: BETA FLUX", speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, color: "#a855f7" },
+    { id: 3, name: "SECTOR III: GAMMA CORE", speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, color: "#ff8c00" },
+    { id: 4, name: "SECTOR IV: SINGULARITY", speedMul: 1.8, spawnRate: 0.4, volatileChance: 0.5, color: "#ff4d6d" }
+  ];
+
   const state = {
-    current: GAME_STATES.MENU,
+    current: SCREENS.MENU,
     elapsedTime: 0,
     score: 0,
     stability: 100,
+    currentLevel: 1,
     cyclotronAngle: 0,
+    secondaryAngle: 0,
     pulsePhase: 0,
     spawnTimer: 0,
+    transition: {
+      active: false,
+      alpha: 0,
+      phase: "idle", // "out" | "in" | "idle"
+      targetScreen: null,
+      onComplete: null
+    },
     player: {
       angle: 0,
       orbitRadius: 215,
-      arcWidth: 0.42, // radians
+      arcWidth: 0.42,
       angularSpeed: 3.4,
       x: CENTER_X + 215,
       y: CENTER_Y,
       radius: 16
     },
     isotopes: [],
-    sparks: []
+    sparks: [],
+    bgParticles: []
   };
 
-  function setState(nextState) {
-    state.current = nextState;
+  function initBgParticles() {
+    const colors = ["#00e5ff", "#a855f7", "#ff8c00", "#38bdf8"];
+    state.bgParticles = Array.from({ length: 55 }, () => ({
+      x: Math.random() * LOGICAL_WIDTH,
+      y: Math.random() * LOGICAL_HEIGHT,
+      vx: (Math.random() - 0.5) * 26,
+      vy: (Math.random() - 0.5) * 26,
+      radius: 1.2 + Math.random() * 2.4,
+      alpha: 0.25 + Math.random() * 0.55,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      phase: Math.random() * Math.PI * 2
+    }));
+  }
+
+  function transitionTo(targetScreen, onComplete = null) {
+    if (state.transition.active) return;
+    state.transition.active = true;
+    state.transition.phase = "out";
+    state.transition.alpha = 0;
+    state.transition.targetScreen = targetScreen;
+    state.transition.onComplete = onComplete;
+  }
+
+  function startLevel(levelNumber) {
+    state.currentLevel = levelNumber;
+    resetSimulation();
+    transitionTo(SCREENS.PLAYING);
   }
 
   function resetSimulation() {
@@ -59,6 +160,120 @@
   }
 
   /* ========================================================================
+     UI BUTTON DEFINITIONS & HOVER STATE
+     ======================================================================== */
+  function getMenuButtons() {
+    const btnW = 320;
+    const btnH = 54;
+    const startX = CENTER_X - btnW / 2;
+    return [
+      {
+        id: "play",
+        label: "PLAY",
+        sub: "INITIALIZE LEVEL 1",
+        x: startX,
+        y: 280,
+        w: btnW,
+        h: btnH,
+        accent: "#00e5ff",
+        action: () => startLevel(1)
+      },
+      {
+        id: "levels",
+        label: "LEVEL SELECTION",
+        sub: "CHOOSE CONTAINMENT SECTOR",
+        x: startX,
+        y: 352,
+        w: btnW,
+        h: btnH,
+        accent: "#a855f7",
+        action: () => transitionTo(SCREENS.LEVEL_SELECT)
+      },
+      {
+        id: "instructions",
+        label: "INSTRUCTIONS",
+        sub: "LAB PROTOCOLS & CONTROLS",
+        x: startX,
+        y: 424,
+        w: btnW,
+        h: btnH,
+        accent: "#ff8c00",
+        action: () => transitionTo(SCREENS.INSTRUCTIONS)
+      },
+      {
+        id: "sound",
+        label: `SOUND: ${sound.enabled ? "ON" : "OFF"}`,
+        sub: "AUDIO TELEMETRY",
+        x: startX,
+        y: 496,
+        w: btnW,
+        h: btnH,
+        accent: sound.enabled ? "#00e5ff" : "#64748b",
+        action: () => {
+          sound.enabled = !sound.enabled;
+          if (sound.enabled) sound.click();
+        }
+      }
+    ];
+  }
+
+  function getLevelSelectButtons() {
+    const cards = LEVELS.map((lvl, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      return {
+        id: `level-${lvl.id}`,
+        label: `LEVEL ${lvl.id}`,
+        sub: lvl.name,
+        x: CENTER_X - 310 + col * 320,
+        y: 250 + row * 125,
+        w: 300,
+        h: 100,
+        accent: lvl.color,
+        action: () => startLevel(lvl.id)
+      };
+    });
+
+    cards.push({
+      id: "back",
+      label: "BACK TO MENU",
+      sub: "",
+      x: CENTER_X - 140,
+      y: 540,
+      w: 280,
+      h: 50,
+      accent: "#00e5ff",
+      action: () => transitionTo(SCREENS.MENU)
+    });
+    return cards;
+  }
+
+  function getInstructionButtons() {
+    return [
+      {
+        id: "back",
+        label: "BACK TO MENU",
+        sub: "",
+        x: CENTER_X - 140,
+        y: 575,
+        w: 280,
+        h: 50,
+        accent: "#00e5ff",
+        action: () => transitionTo(SCREENS.MENU)
+      }
+    ];
+  }
+
+  function getActiveButtons() {
+    if (state.current === SCREENS.MENU) return getMenuButtons();
+    if (state.current === SCREENS.LEVEL_SELECT) return getLevelSelectButtons();
+    if (state.current === SCREENS.INSTRUCTIONS) return getInstructionButtons();
+    return [];
+  }
+
+  const buttonHoverProgress = new Map();
+
+  /* ========================================================================
      2. INPUT HANDLING
      ======================================================================== */
   const input = {
@@ -67,7 +282,8 @@
       active: false,
       x: CENTER_X,
       y: CENTER_Y
-    }
+    },
+    hoveredButtonId: null
   };
 
   function toLogicalCoords(clientX, clientY) {
@@ -80,24 +296,31 @@
     };
   }
 
+  function pointInRect(px, py, rect) {
+    return px >= rect.x && px <= rect.x + rect.w && py >= rect.y && py <= rect.y + rect.h;
+  }
+
   window.addEventListener("keydown", (event) => {
     const key = event.key.toLowerCase();
     input.keys.add(key);
 
-    if (key === "enter" || key === " ") {
-      if (state.current === GAME_STATES.MENU) {
-        resetSimulation();
-        setState(GAME_STATES.PLAYING);
-      }
+    if (key === "enter" && state.current === SCREENS.MENU) {
+      sound.click();
+      startLevel(1);
     } else if (key === "p" || key === "escape") {
-      if (state.current === GAME_STATES.PLAYING) {
-        setState(GAME_STATES.PAUSED);
-      } else if (state.current === GAME_STATES.PAUSED) {
-        setState(GAME_STATES.PLAYING);
+      if (state.current === SCREENS.PLAYING) {
+        state.current = SCREENS.PAUSED;
+      } else if (state.current === SCREENS.PAUSED) {
+        state.current = SCREENS.PLAYING;
+      } else if (state.current === SCREENS.LEVEL_SELECT || state.current === SCREENS.INSTRUCTIONS) {
+        sound.click();
+        transitionTo(SCREENS.MENU);
       }
-    } else if (key === "r" && state.current !== GAME_STATES.MENU) {
+    } else if (key === "r" && (state.current === SCREENS.PLAYING || state.current === SCREENS.PAUSED)) {
       resetSimulation();
-      setState(GAME_STATES.PLAYING);
+      state.current = SCREENS.PLAYING;
+    } else if (key === "m" && state.current === SCREENS.PAUSED) {
+      transitionTo(SCREENS.MENU);
     }
   });
 
@@ -110,12 +333,32 @@
     input.pointer.x = coords.x;
     input.pointer.y = coords.y;
     input.pointer.active = true;
+
+    const buttons = getActiveButtons();
+    let foundId = null;
+    for (const btn of buttons) {
+      if (pointInRect(coords.x, coords.y, btn)) {
+        foundId = btn.id;
+        break;
+      }
+    }
+
+    if (foundId && foundId !== input.hoveredButtonId) {
+      sound.hover();
+    }
+    input.hoveredButtonId = foundId;
+    canvas.style.cursor = foundId ? "pointer" : "crosshair";
   });
 
-  canvas.addEventListener("mousedown", () => {
-    if (state.current === GAME_STATES.MENU) {
-      resetSimulation();
-      setState(GAME_STATES.PLAYING);
+  canvas.addEventListener("mousedown", (event) => {
+    const coords = toLogicalCoords(event.clientX, event.clientY);
+    const buttons = getActiveButtons();
+    for (const btn of buttons) {
+      if (pointInRect(coords.x, coords.y, btn)) {
+        sound.click();
+        btn.action();
+        return;
+      }
     }
   });
 
@@ -132,15 +375,16 @@
   function handleCollisions() {
     for (let i = state.isotopes.length - 1; i >= 0; i--) {
       const iso = state.isotopes[i];
-
       if (circlesCollide(state.player, iso)) {
         if (iso.type === "stable") {
           state.score += 100;
           state.stability = Math.min(100, state.stability + 2);
+          sound.collect();
           spawnSparks(iso.x, iso.y, "#00e5ff", 10);
         } else {
-          state.stability = Math.max(0, state.stability - 12);
-          spawnSparks(iso.x, iso.y, "#ff4d6d", 14);
+          state.stability = Math.max(0, state.stability - 15);
+          sound.hazard();
+          spawnSparks(iso.x, iso.y, "#ff8c00", 14);
         }
         state.isotopes.splice(i, 1);
       }
@@ -156,9 +400,10 @@
   }
 
   function spawnIsotope() {
+    const lvl = LEVELS[state.currentLevel - 1] || LEVELS[0];
     const angle = Math.random() * Math.PI * 2;
-    const speed = 110 + Math.random() * 90;
-    const isVolatile = Math.random() < 0.28;
+    const speed = (115 + Math.random() * 85) * lvl.speedMul;
+    const isVolatile = Math.random() < lvl.volatileChance;
 
     state.isotopes.push({
       x: CENTER_X + Math.cos(angle) * 28,
@@ -167,7 +412,7 @@
       vy: Math.sin(angle) * speed,
       radius: isVolatile ? 10 : 8,
       type: isVolatile ? "volatile" : "stable",
-      hue: isVolatile ? "#ff4d6d" : "#00e5ff"
+      hue: isVolatile ? "#ff8c00" : "#00e5ff"
     });
   }
 
@@ -187,16 +432,64 @@
     }
   }
 
+  function updateTransition(dt) {
+    const t = state.transition;
+    if (!t.active) return;
+
+    const speed = 3.2;
+    if (t.phase === "out") {
+      t.alpha = Math.min(1, t.alpha + dt * speed);
+      if (t.alpha >= 1) {
+        state.current = t.targetScreen;
+        if (t.onComplete) t.onComplete();
+        t.phase = "in";
+      }
+    } else if (t.phase === "in") {
+      t.alpha = Math.max(0, t.alpha - dt * speed);
+      if (t.alpha <= 0) {
+        t.active = false;
+        t.phase = "idle";
+      }
+    }
+  }
+
+  function updateBackgroundParticles(dt) {
+    for (const p of state.bgParticles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.phase += dt * 2.2;
+
+      if (p.x < 0) p.x = LOGICAL_WIDTH;
+      if (p.x > LOGICAL_WIDTH) p.x = 0;
+      if (p.y < 0) p.y = LOGICAL_HEIGHT;
+      if (p.y > LOGICAL_HEIGHT) p.y = 0;
+    }
+  }
+
+  function updateButtonAnimations(dt) {
+    const buttons = getActiveButtons();
+    for (const btn of buttons) {
+      const current = buttonHoverProgress.get(btn.id) || 0;
+      const target = input.hoveredButtonId === btn.id ? 1 : 0;
+      const next = current + (target - current) * Math.min(1, dt * 12);
+      buttonHoverProgress.set(btn.id, next);
+    }
+  }
+
   function updateGame(dt) {
     state.elapsedTime += dt;
     state.cyclotronAngle += dt * 0.45;
+    state.secondaryAngle -= dt * 0.32;
     state.pulsePhase += dt * 2.5;
 
-    if (state.current !== GAME_STATES.PLAYING) {
+    updateBackgroundParticles(dt);
+    updateButtonAnimations(dt);
+    updateTransition(dt);
+
+    if (state.current !== SCREENS.PLAYING) {
       return;
     }
 
-    // Keyboard rotation
     if (input.keys.has("a") || input.keys.has("arrowleft")) {
       state.player.angle -= state.player.angularSpeed * dt;
       input.pointer.active = false;
@@ -205,8 +498,6 @@
       state.player.angle += state.player.angularSpeed * dt;
       input.pointer.active = false;
     }
-
-    // Pointer tracking
     if (input.pointer.active) {
       state.player.angle = Math.atan2(
         input.pointer.y - CENTER_Y,
@@ -216,41 +507,34 @@
 
     updatePlayerPosition();
 
-    // Isotope spawning
+    const lvl = LEVELS[state.currentLevel - 1] || LEVELS[0];
     state.spawnTimer += dt;
-    if (state.spawnTimer >= 0.75) {
+    if (state.spawnTimer >= lvl.spawnRate) {
       state.spawnTimer = 0;
       spawnIsotope();
     }
 
-    // Update isotopes
     for (let i = state.isotopes.length - 1; i >= 0; i--) {
       const iso = state.isotopes[i];
       iso.x += iso.vx * dt;
       iso.y += iso.vy * dt;
-
-      const distFromCenter = Math.hypot(iso.x - CENTER_X, iso.y - CENTER_Y);
-      if (distFromCenter > 340) {
+      if (Math.hypot(iso.x - CENTER_X, iso.y - CENTER_Y) > 340) {
         state.isotopes.splice(i, 1);
       }
     }
 
-    // Update sparks
     for (let i = state.sparks.length - 1; i >= 0; i--) {
       const s = state.sparks[i];
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
-      if (s.life <= 0) {
-        state.sparks.splice(i, 1);
-      }
+      if (s.life <= 0) state.sparks.splice(i, 1);
     }
 
     handleCollisions();
 
     if (state.stability <= 0) {
-      resetSimulation();
-      setState(GAME_STATES.MENU);
+      transitionTo(SCREENS.MENU, () => resetSimulation());
     }
   }
 
@@ -258,37 +542,43 @@
      5. RENDERING
      ======================================================================== */
   function renderLabBackground() {
-    const bgGrad = ctx.createRadialGradient(
-      CENTER_X,
-      CENTER_Y,
-      40,
-      CENTER_X,
-      CENTER_Y,
-      680
-    );
-    bgGrad.addColorStop(0, "#0b1e3d");
-    bgGrad.addColorStop(0.55, "#061024");
-    bgGrad.addColorStop(1, "#030712");
+    const bgGrad = ctx.createRadialGradient(CENTER_X, CENTER_Y, 40, CENTER_X, CENTER_Y, 700);
+    bgGrad.addColorStop(0, "#101c42");
+    bgGrad.addColorStop(0.5, "#070f28");
+    bgGrad.addColorStop(1, "#030714");
 
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    // Subtle scientific grid
+    // Scientific grid
     ctx.save();
-    ctx.strokeStyle = "rgba(0, 229, 255, 0.06)";
+    ctx.strokeStyle = "rgba(0, 229, 255, 0.055)";
     ctx.lineWidth = 1;
-    const gridSize = 40;
-    for (let x = 0; x <= LOGICAL_WIDTH; x += gridSize) {
+    for (let x = 0; x <= LOGICAL_WIDTH; x += 40) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, LOGICAL_HEIGHT);
       ctx.stroke();
     }
-    for (let y = 0; y <= LOGICAL_HEIGHT; y += gridSize) {
+    for (let y = 0; y <= LOGICAL_HEIGHT; y += 40) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(LOGICAL_WIDTH, y);
       ctx.stroke();
+    }
+    ctx.restore();
+
+    // Animated glowing particles
+    ctx.save();
+    for (const p of state.bgParticles) {
+      const twinkle = 0.65 + 0.35 * Math.sin(p.phase);
+      ctx.globalAlpha = p.alpha * twinkle;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -297,55 +587,203 @@
     ctx.save();
     ctx.translate(CENTER_X, CENTER_Y);
 
-    // Outer containment rings
-    const rings = [310, 265, 215, 145, 78];
-    rings.forEach((r, idx) => {
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.strokeStyle =
-        idx % 2 === 0 ? "rgba(0, 229, 255, 0.24)" : "rgba(56, 139, 255, 0.2)";
-      ctx.lineWidth = idx === 0 ? 2.5 : 1.25;
-      ctx.stroke();
-    });
+    // Containment rings (cyan, purple, orange accents)
+    const ringSpecs = [
+      { r: 315, color: "rgba(0, 229, 255, 0.22)", width: 2 },
+      { r: 270, color: "rgba(168, 85, 247, 0.24)", width: 1.5 },
+      { r: 215, color: "rgba(0, 229, 255, 0.28)", width: 1.5 },
+      { r: 150, color: "rgba(255, 140, 0, 0.2)", width: 1.25 },
+      { r: 82, color: "rgba(0, 229, 255, 0.32)", width: 1.5 }
+    ];
 
-    // Rotating cyclotron Dee-electrodes & magnetic coils
+    for (const ring of ringSpecs) {
+      ctx.beginPath();
+      ctx.arc(0, 0, ring.r, 0, Math.PI * 2);
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = ring.width;
+      ctx.stroke();
+    }
+
+    // Primary rotating cyclotron coils
     ctx.save();
     ctx.rotate(state.cyclotronAngle);
     for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
       ctx.save();
-      ctx.rotate(a);
-      ctx.strokeStyle = "rgba(0, 229, 255, 0.35)";
+      ctx.rotate((i * Math.PI) / 4);
+      ctx.strokeStyle = i % 2 === 0 ? "rgba(0, 229, 255, 0.38)" : "rgba(168, 85, 247, 0.38)";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(90, 0);
-      ctx.lineTo(140, 0);
+      ctx.moveTo(92, 0);
+      ctx.lineTo(142, 0);
       ctx.stroke();
 
-      ctx.fillStyle = "rgba(0, 229, 255, 0.65)";
+      ctx.fillStyle = i % 2 === 0 ? "#00e5ff" : "#ff8c00";
       ctx.beginPath();
-      ctx.arc(265, 0, 4, 0, Math.PI * 2);
+      ctx.arc(270, 0, 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
     ctx.restore();
 
+    // Counter-rotating dashed orbital ring
+    ctx.save();
+    ctx.rotate(state.secondaryAngle);
+    ctx.setLineDash([14, 18]);
+    ctx.strokeStyle = "rgba(255, 140, 0, 0.3)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 292, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
     // Pulsing core
     const pulse = 0.65 + 0.35 * Math.sin(state.pulsePhase);
-    const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 48);
-    coreGrad.addColorStop(0, `rgba(180, 250, 255, ${0.9 * pulse})`);
+    const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 52);
+    coreGrad.addColorStop(0, `rgba(210, 252, 255, ${0.95 * pulse})`);
     coreGrad.addColorStop(0.45, `rgba(0, 229, 255, ${0.55 * pulse})`);
+    coreGrad.addColorStop(0.8, `rgba(168, 85, 247, ${0.25 * pulse})`);
     coreGrad.addColorStop(1, "rgba(0, 102, 255, 0)");
 
     ctx.fillStyle = coreGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, 48, 0, Math.PI * 2);
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
   }
 
-  function renderEntities() {
+  function renderButton(btn) {
+    const hover = buttonHoverProgress.get(btn.id) || 0;
+    const scale = 1 + hover * 0.035;
+    const cx = btn.x + btn.w / 2;
+    const cy = btn.y + btn.h / 2;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+
+    ctx.shadowColor = btn.accent;
+    ctx.shadowBlur = 8 + hover * 18;
+
+    ctx.fillStyle = `rgba(8, 18, 42, ${0.78 + hover * 0.16})`;
+    ctx.strokeStyle = btn.accent;
+    ctx.lineWidth = 1.5 + hover * 1.2;
+
+    ctx.beginPath();
+    ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#eafaff";
+    ctx.font = "bold 20px Consolas, monospace";
+    ctx.fillText(btn.label, cx, btn.sub ? btn.y + 28 : cy + 7);
+
+    if (btn.sub) {
+      ctx.fillStyle = btn.accent;
+      ctx.font = "11px Consolas, monospace";
+      ctx.fillText(btn.sub, cx, btn.y + 44);
+    }
+
+    ctx.restore();
+  }
+
+  function renderMainMenu() {
+    ctx.save();
+    ctx.fillStyle = "rgba(3, 8, 22, 0.52)";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Title block
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#a855f7";
+    ctx.font = "bold 14px Consolas, monospace";
+    ctx.fillText("LABORATORY CONTAINMENT SYSTEM // G1646", CENTER_X, 132);
+
+    ctx.shadowColor = "#00e5ff";
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = "#e6fbff";
+    ctx.font = "bold 52px Consolas, monospace";
+    ctx.fillText("ISOTOPE CENTRIFUGE", CENTER_X, 188);
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#ff8c00";
+    ctx.font = "14px Consolas, monospace";
+    ctx.fillText("STABILIZE THE CYCLOTRON • HARVEST PURE ISOTOPES", CENTER_X, 222);
+    ctx.restore();
+
+    for (const btn of getMenuButtons()) {
+      renderButton(btn);
+    }
+  }
+
+  function renderLevelSelect() {
+    ctx.save();
+    ctx.fillStyle = "rgba(3, 8, 22, 0.68)";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    ctx.textAlign = "center";
+    ctx.shadowColor = "#a855f7";
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = "#f3e8ff";
+    ctx.font = "bold 38px Consolas, monospace";
+    ctx.fillText("LEVEL SELECTION", CENTER_X, 160);
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#00e5ff";
+    ctx.font = "14px Consolas, monospace";
+    ctx.fillText("SELECT A CONTAINMENT SECTOR TO INITIALIZE", CENTER_X, 198);
+    ctx.restore();
+
+    for (const btn of getLevelSelectButtons()) {
+      renderButton(btn);
+    }
+  }
+
+  function renderInstructions() {
+    ctx.save();
+    ctx.fillStyle = "rgba(3, 8, 22, 0.74)";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    ctx.textAlign = "center";
+    ctx.shadowColor = "#ff8c00";
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = "#fff7ed";
+    ctx.font = "bold 38px Consolas, monospace";
+    ctx.fillText("LAB PROTOCOLS & CONTROLS", CENTER_X, 150);
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "rgba(10, 22, 50, 0.85)";
+    ctx.strokeStyle = "rgba(0, 229, 255, 0.4)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(CENTER_X - 360, 195, 720, 330, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    const lines = [
+      { text: "1. ORBITAL CONTROL: Move your Mouse or press A / D (Arrow Keys) to rotate.", color: "#dff6ff" },
+      { text: "2. STABLE ISOTOPES (CYAN): Intercept to gain +100 Yield Score & +2% Stability.", color: "#00e5ff" },
+      { text: "3. VOLATILE ISOTOPES (ORANGE): Avoid! Impacts drain -15% Core Stability.", color: "#ff8c00" },
+      { text: "4. SYSTEM SHORTCUTS: Press P or ESC to Pause, R to Reset Sector.", color: "#a855f7" },
+      { text: "5. OBJECTIVE: Maintain Core Stability above 0% while maximizing yield.", color: "#dff6ff" }
+    ];
+
+    ctx.textAlign = "left";
+    ctx.font = "17px Consolas, monospace";
+    lines.forEach((line, idx) => {
+      ctx.fillStyle = line.color;
+      ctx.fillText(line.text, CENTER_X - 320, 255 + idx * 54);
+    });
+    ctx.restore();
+
+    for (const btn of getInstructionButtons()) {
+      renderButton(btn);
+    }
+  }
+
+  function renderGameplay() {
     // Isotopes
     for (const iso of state.isotopes) {
       ctx.save();
@@ -358,7 +796,7 @@
       ctx.restore();
     }
 
-    // Player magnetic collector
+    // Player collector
     ctx.save();
     ctx.shadowColor = "#00e5ff";
     ctx.shadowBlur = 18;
@@ -382,79 +820,76 @@
 
     // Sparks
     for (const s of state.sparks) {
-      const alpha = Math.max(0, s.life / s.maxLife);
       ctx.fillStyle = s.color;
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = Math.max(0, s.life / s.maxLife);
       ctx.fillRect(s.x - 2, s.y - 2, 4, 4);
     }
     ctx.globalAlpha = 1;
-  }
 
-  function renderHUD() {
+    // HUD
     ctx.save();
-    ctx.fillStyle = "rgba(6, 16, 36, 0.72)";
+    ctx.fillStyle = "rgba(6, 16, 36, 0.78)";
     ctx.strokeStyle = "rgba(0, 229, 255, 0.35)";
     ctx.lineWidth = 1;
-
-    // Top-left telemetry panel
-    ctx.fillRect(24, 20, 270, 74);
-    ctx.strokeRect(24, 20, 270, 74);
+    ctx.fillRect(24, 20, 285, 86);
+    ctx.strokeRect(24, 20, 285, 86);
 
     ctx.fillStyle = "#00e5ff";
     ctx.font = "bold 14px Consolas, monospace";
-    ctx.fillText("G1646 // ISOTOPE CENTRIFUGE", 38, 44);
+    ctx.fillText(`G1646 // LEVEL ${state.currentLevel}`, 38, 44);
 
     ctx.fillStyle = "#dff6ff";
     ctx.font = "13px Consolas, monospace";
-    ctx.fillText(`YIELD SCORE : ${state.score}`, 38, 66);
-    ctx.fillText(`CORE STAB.  : ${state.stability}%`, 38, 84);
+    ctx.fillText(`YIELD SCORE : ${state.score}`, 38, 68);
+    ctx.fillText(`CORE STAB.  : ${state.stability}%`, 38, 90);
 
-    // Top-right controls hint
-    ctx.fillStyle = "rgba(180, 235, 255, 0.7)";
+    ctx.fillStyle = "rgba(180, 235, 255, 0.75)";
     ctx.font = "12px Consolas, monospace";
     ctx.textAlign = "right";
-    ctx.fillText("MOUSE / A-D: ORBIT   |   P: PAUSE   |   R: RESET", LOGICAL_WIDTH - 28, 42);
+    ctx.fillText("MOUSE / A-D: ORBIT  |  P: PAUSE  |  R: RESET", LOGICAL_WIDTH - 28, 42);
     ctx.restore();
-  }
 
-  function renderOverlay() {
-    if (state.current === GAME_STATES.PLAYING) {
-      return;
-    }
-
-    ctx.save();
-    ctx.fillStyle = "rgba(3, 8, 20, 0.65)";
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
-
-    ctx.textAlign = "center";
-    ctx.shadowColor = "#00e5ff";
-    ctx.shadowBlur = 16;
-    ctx.fillStyle = "#e6fbff";
-    ctx.font = "bold 42px Consolas, monospace";
-
-    if (state.current === GAME_STATES.MENU) {
-      ctx.fillText("G1646: ISOTOPE CENTRIFUGE", CENTER_X, CENTER_Y - 30);
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = "#00e5ff";
-      ctx.font = "18px Consolas, monospace";
-      ctx.fillText("CLICK OR PRESS ENTER TO INITIALIZE CYCLOTRON", CENTER_X, CENTER_Y + 24);
-    } else if (state.current === GAME_STATES.PAUSED) {
-      ctx.fillText("CONTAINMENT PAUSED", CENTER_X, CENTER_Y - 12);
+    if (state.current === SCREENS.PAUSED) {
+      ctx.save();
+      ctx.fillStyle = "rgba(3, 8, 20, 0.68)";
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      ctx.textAlign = "center";
+      ctx.shadowColor = "#00e5ff";
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = "#e6fbff";
+      ctx.font = "bold 40px Consolas, monospace";
+      ctx.fillText("CONTAINMENT PAUSED", CENTER_X, CENTER_Y - 14);
       ctx.shadowBlur = 0;
       ctx.fillStyle = "#00e5ff";
       ctx.font = "16px Consolas, monospace";
-      ctx.fillText("PRESS P OR ESC TO RESUME", CENTER_X, CENTER_Y + 26);
+      ctx.fillText("P / ESC: RESUME   •   M: MAIN MENU", CENTER_X, CENTER_Y + 28);
+      ctx.restore();
     }
+  }
 
+  function renderTransitionOverlay() {
+    if (!state.transition.active || state.transition.alpha <= 0) return;
+    ctx.save();
+    ctx.fillStyle = `rgba(3, 7, 20, ${state.transition.alpha})`;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     ctx.restore();
   }
 
   function render() {
     renderLabBackground();
     renderCyclotronDecorations();
-    renderEntities();
-    renderHUD();
-    renderOverlay();
+
+    if (state.current === SCREENS.MENU) {
+      renderMainMenu();
+    } else if (state.current === SCREENS.LEVEL_SELECT) {
+      renderLevelSelect();
+    } else if (state.current === SCREENS.INSTRUCTIONS) {
+      renderInstructions();
+    } else {
+      renderGameplay();
+    }
+
+    renderTransitionOverlay();
   }
 
   /* ========================================================================
@@ -463,10 +898,7 @@
   let lastTimestamp = 0;
 
   function gameLoop(timestamp) {
-    if (!lastTimestamp) {
-      lastTimestamp = timestamp;
-    }
-
+    if (!lastTimestamp) lastTimestamp = timestamp;
     const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.05);
     lastTimestamp = timestamp;
 
@@ -476,6 +908,7 @@
     requestAnimationFrame(gameLoop);
   }
 
+  initBgParticles();
   updatePlayerPosition();
   requestAnimationFrame(gameLoop);
 })();
