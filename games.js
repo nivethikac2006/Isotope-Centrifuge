@@ -98,7 +98,7 @@
     { id: 1, name: "TUTORIAL: TRAINING LAB", isTutorial: true, targetOres: 5, speedMul: 0.75, spawnRate: 1.05, volatileChance: 0, gateCount: 0, extraTokens: false, windEnabled: false, counterweightEnabled: false, color: "#22c55e" },
     { id: 2, name: "SECTOR I: HARMONIC GAUNTLET", isTutorial: false, targetOres: 10, speedMul: 1.15, spawnRate: 0.68, volatileChance: 0.28, gateCount: 3, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#00e5ff" },
     { id: 3, name: "SECTOR II: BETA FLUX", isTutorial: false, targetOres: 12, speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, gateCount: 4, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#a855f7" },
-    { id: 4, name: "SECTOR III: GAMMA CORE", isTutorial: false, targetOres: 15, speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, gateCount: 4, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#ff8c00" }
+    { id: 4, name: "SECTOR III: SINGULARITY", isTutorial: false, targetOres: 20, speedMul: 1.65, spawnRate: 0.38, pressureRateMul: 1.4, volatileChance: 0.44, gateCount: 4, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#ff8c00" }
   ];
 
   const state = {
@@ -733,7 +733,8 @@
       radius,
       type,
       category,
-      hue
+      hue,
+      trail: []
     });
   }
 
@@ -935,9 +936,10 @@
       }
 
       // Central pressure dynamics: overspeed + alignment quality
+      const pMul = lvl.pressureRateMul || 1.0;
       const overspeedThreshold = rig.maxRotationSpeed * 0.82;
       if (Math.abs(rig.rotationSpeed) > overspeedThreshold) {
-        state.pressure = Math.min(100, state.pressure + 11 * dt);
+        state.pressure = Math.min(100, state.pressure + 11 * pMul * dt);
       } else {
         state.pressure = Math.max(0, state.pressure - 5.5 * dt);
       }
@@ -1029,6 +1031,9 @@
 
     for (let i = state.isotopes.length - 1; i >= 0; i--) {
       const iso = state.isotopes[i];
+      iso.trail.push({ x: iso.x, y: iso.y });
+      if (iso.trail.length > 8) iso.trail.shift();
+
       iso.x += iso.vx * dt;
       iso.y += iso.vy * dt;
       if (Math.hypot(iso.x - CENTER_X, iso.y - CENTER_Y) > 340) {
@@ -1618,8 +1623,21 @@
       ctx.restore();
     }
 
-    // Mixed ore / isotope particles (modulated by half-life decay intensity)
+    // Mixed ore / isotope particles with moving particle trails
     for (const iso of state.isotopes) {
+      if (iso.trail && iso.trail.length > 1) {
+        for (let t = 0; t < iso.trail.length; t++) {
+          const pt = iso.trail[t];
+          ctx.save();
+          ctx.globalAlpha = ((t + 1) / iso.trail.length) * 0.35 * state.decayIntensity;
+          ctx.fillStyle = iso.hue;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, iso.radius * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
       ctx.save();
       ctx.globalAlpha = 0.45 + 0.55 * state.decayIntensity;
       ctx.shadowColor = iso.hue;
