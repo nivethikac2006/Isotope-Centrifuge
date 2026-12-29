@@ -85,10 +85,10 @@
   });
 
   const LEVELS = [
-    { id: 1, name: "TUTORIAL: TRAINING LAB", isTutorial: true, targetScore: 500, speedMul: 0.75, spawnRate: 1.05, volatileChance: 0, color: "#22c55e" },
-    { id: 2, name: "SECTOR I: ALPHA RING", isTutorial: false, targetScore: 800, speedMul: 1.0, spawnRate: 0.78, volatileChance: 0.25, color: "#00e5ff" },
-    { id: 3, name: "SECTOR II: BETA FLUX", isTutorial: false, targetScore: 1200, speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, color: "#a855f7" },
-    { id: 4, name: "SECTOR III: GAMMA CORE", isTutorial: false, targetScore: 1600, speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, color: "#ff8c00" }
+    { id: 1, name: "TUTORIAL: TRAINING LAB", isTutorial: true, targetOres: 5, speedMul: 0.75, spawnRate: 1.05, volatileChance: 0, color: "#22c55e" },
+    { id: 2, name: "SECTOR I: ALPHA RING", isTutorial: false, targetOres: 8, speedMul: 1.0, spawnRate: 0.78, volatileChance: 0.25, color: "#00e5ff" },
+    { id: 3, name: "SECTOR II: BETA FLUX", isTutorial: false, targetOres: 12, speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, color: "#a855f7" },
+    { id: 4, name: "SECTOR III: GAMMA CORE", isTutorial: false, targetOres: 15, speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, color: "#ff8c00" }
   ];
 
   const state = {
@@ -412,8 +412,8 @@
     if (hasNext) {
       buttons.push({
         id: "next-level",
-        label: `NEXT: LEVEL ${state.currentLevel + 1}`,
-        sub: "ADVANCE TO NEXT SECTOR",
+        label: "CONTINUE",
+        sub: `ADVANCE TO LEVEL ${state.currentLevel + 1}`,
         x: CENTER_X - 150,
         y: 320,
         w: 300,
@@ -424,8 +424,8 @@
     }
     buttons.push({
       id: "replay",
-      label: "REPLAY LEVEL",
-      sub: "REPEAT SECTOR",
+      label: "RESTART",
+      sub: "REPLAY SECTOR",
       x: CENTER_X - 150,
       y: hasNext ? 390 : 320,
       w: 300,
@@ -982,9 +982,14 @@
 
     handleCollisions();
 
+    const totalCollected =
+      state.collectedCounts.light +
+      state.collectedCounts.medium +
+      state.collectedCounts.heavy;
+
     if (state.stability <= 0 || state.pressure >= 100) {
       transitionTo(SCREENS.GAME_OVER);
-    } else if (state.score >= lvl.targetScore) {
+    } else if (totalCollected >= lvl.targetOres) {
       transitionTo(SCREENS.LEVEL_COMPLETE);
     }
   }
@@ -1581,8 +1586,8 @@
 
     ctx.fillStyle = "#dff6ff";
     ctx.font = "13px Consolas, monospace";
-    ctx.fillText(`YIELD SCORE : ${state.score}`, 38, 68);
-    ctx.fillText(`CORE STAB.  : ${state.stability}%`, 38, 90);
+    ctx.fillText(`SCORE       : ${state.score}`, 38, 68);
+    ctx.fillText(`PRESSURE    : ${Math.round(state.pressure)}%`, 38, 90);
 
     const rig = state.centrifugeRig;
     const dirLabel = Math.abs(rig.rotationSpeed) < 0.02 ? "IDLE" : rig.rotationDirection > 0 ? "CW" : "CCW";
@@ -1597,18 +1602,34 @@
     ctx.fillStyle = decayPct >= 50 ? "#00e5ff" : "#ff8c00";
     ctx.fillText(`HALF-LIFE   : ${decayPct}% (T½ ${state.halfLife}s)`, 38, 134);
 
-    // Collected ore counters
+    // Collected ore counters & progress bar
+    const lvl = LEVELS[state.currentLevel - 1] || LEVELS[0];
+    const totalCollected =
+      state.collectedCounts.light +
+      state.collectedCounts.medium +
+      state.collectedCounts.heavy;
+    const progress = Math.min(1, totalCollected / lvl.targetOres);
+
     ctx.fillStyle = "rgba(6, 16, 36, 0.82)";
     ctx.strokeStyle = "rgba(168, 85, 247, 0.45)";
-    ctx.fillRect(24, 164, 305, 42);
-    ctx.strokeRect(24, 164, 305, 42);
+    ctx.fillRect(24, 164, 305, 68);
+    ctx.strokeRect(24, 164, 305, 68);
     ctx.font = "bold 12px Consolas, monospace";
     ctx.fillStyle = "#00e5ff";
-    ctx.fillText(`LIGHT: ${state.collectedCounts.light}`, 38, 189);
+    ctx.fillText(`LIGHT: ${state.collectedCounts.light}`, 38, 186);
     ctx.fillStyle = "#a855f7";
-    ctx.fillText(`MED: ${state.collectedCounts.medium}`, 132, 189);
+    ctx.fillText(`MED: ${state.collectedCounts.medium}`, 132, 186);
     ctx.fillStyle = "#ff8c00";
-    ctx.fillText(`HEAVY: ${state.collectedCounts.heavy}`, 220, 189);
+    ctx.fillText(`HEAVY: ${state.collectedCounts.heavy}`, 220, 186);
+
+    ctx.fillStyle = "#dff6ff";
+    ctx.font = "11px Consolas, monospace";
+    ctx.fillText(`TARGET: ${totalCollected} / ${lvl.targetOres} ORES`, 38, 206);
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+    ctx.fillRect(38, 213, 276, 8);
+    ctx.fillStyle = "#22c55e";
+    ctx.fillRect(38, 213, 276 * progress, 8);
 
     if (state.pressure >= 80) {
       const flash = 0.5 + 0.5 * Math.sin(state.pulsePhase * 4);
