@@ -96,7 +96,7 @@
 
   const LEVELS = [
     { id: 1, name: "TUTORIAL: TRAINING LAB", isTutorial: true, targetOres: 5, speedMul: 0.75, spawnRate: 1.05, volatileChance: 0, gateCount: 0, extraTokens: false, windEnabled: false, counterweightEnabled: false, color: "#22c55e" },
-    { id: 2, name: "SECTOR I: HARMONIC GAUNTLET", isTutorial: false, targetOres: 10, speedMul: 1.15, spawnRate: 0.68, volatileChance: 0.28, gateCount: 3, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#00e5ff" },
+    { id: 2, name: "SECTOR I: HARMONIC GAUNTLET", isTutorial: false, targetOres: 10, speedMul: 1.25, spawnRate: 0.62, pressureRateMul: 1.35, volatileChance: 0.38, gateCount: 3, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#00e5ff" },
     { id: 3, name: "SECTOR II: BETA FLUX", isTutorial: false, targetOres: 12, speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, gateCount: 4, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#a855f7" },
     { id: 4, name: "SECTOR III: SINGULARITY", isTutorial: false, targetOres: 20, speedMul: 1.65, spawnRate: 0.38, pressureRateMul: 1.4, volatileChance: 0.44, gateCount: 4, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#ff8c00" }
   ];
