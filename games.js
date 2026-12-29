@@ -101,6 +101,18 @@
     secondaryAngle: 0,
     pulsePhase: 0,
     spawnTimer: 0,
+    centrifugeRig: {
+      x: CENTER_X,
+      y: CENTER_Y,
+      containmentRadius: 275,
+      outerCollectorRadius: 318,
+      drumOrbitRadius: 175,
+      drumCount: 4,
+      angle: 0,
+      rotationSpeed: 0.85,      // radians per second
+      rotationDirection: 1,     // 1 = clockwise, -1 = counter-clockwise
+      operatingState: "ACTIVE"  // "ACTIVE" | "OVERDRIVE" | "STANDBY" | "CRITICAL"
+    },
     transition: {
       active: false,
       alpha: 0,
@@ -158,6 +170,10 @@
     state.isotopes = [];
     state.sparks = [];
     state.player.angle = 0;
+    state.centrifugeRig.angle = 0;
+    state.centrifugeRig.rotationDirection = 1;
+    state.centrifugeRig.rotationSpeed = 0.85 * ((LEVELS[state.currentLevel - 1] || LEVELS[0]).speedMul);
+    state.centrifugeRig.operatingState = "ACTIVE";
     updatePlayerPosition();
   }
 
@@ -427,6 +443,9 @@
         sound.click();
         transitionTo(SCREENS.MAIN_MENU);
       }
+    } else if (key === " " && state.current === SCREENS.PLAYING) {
+      state.centrifugeRig.rotationDirection *= -1;
+      sound.click();
     } else if (key === "r" && (state.current === SCREENS.PLAYING || state.current === SCREENS.PAUSED || state.current === SCREENS.GAME_OVER)) {
       startLevel(state.currentLevel);
     } else if (key === "m" && (state.current === SCREENS.PAUSED || state.current === SCREENS.LEVEL_COMPLETE || state.current === SCREENS.GAME_OVER)) {
@@ -613,6 +632,16 @@
     state.cyclotronAngle += dt * 0.45;
     state.secondaryAngle -= dt * 0.32;
     state.pulsePhase += dt * 2.5;
+
+    // Update centrifuge rig rotation & operating state
+    const rig = state.centrifugeRig;
+    if (state.current === SCREENS.PLAYING) {
+      rig.operatingState = state.stability <= 40 ? "CRITICAL" : "ACTIVE";
+      const stateMul = rig.operatingState === "CRITICAL" ? 1.35 : 1.0;
+      rig.angle += rig.rotationSpeed * rig.rotationDirection * stateMul * dt;
+    } else {
+      rig.angle += 0.35 * rig.rotationDirection * dt;
+    }
 
     updateBackgroundParticles(dt);
 
@@ -1054,11 +1083,97 @@
     ctx.restore();
   }
 
+  function renderCentrifugeRig() {
+    const rig = state.centrifugeRig;
+    const isCritical = rig.operatingState === "CRITICAL";
+    const primaryGlow = isCritical ? "#ff8c00" : "#00e5ff";
+
+    ctx.save();
+    ctx.translate(rig.x, rig.y);
+
+    // Outer collector rings (clearly visible segmented rings)
+    for (let i = 0; i < 6; i++) {
+      const start = (i * Math.PI) / 3 + rig.angle * 0.4;
+      ctx.save();
+      ctx.shadowColor = i % 2 === 0 ? primaryGlow : "#a855f7";
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = i % 2 === 0 ? primaryGlow : "#a855f7";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, rig.outerCollectorRadius, start, start + 0.68);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Large circular containment ring
+    ctx.save();
+    ctx.shadowColor = primaryGlow;
+    ctx.shadowBlur = 18;
+    ctx.strokeStyle = primaryGlow;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, rig.containmentRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Rotating density drums & central axis spokes
+    ctx.save();
+    ctx.rotate(rig.angle);
+    for (let i = 0; i < rig.drumCount; i++) {
+      const theta = (i * Math.PI * 2) / rig.drumCount;
+      const dx = Math.cos(theta) * rig.drumOrbitRadius;
+      const dy = Math.sin(theta) * rig.drumOrbitRadius;
+
+      // Axis spoke
+      ctx.strokeStyle = "rgba(0, 229, 255, 0.35)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(dx, dy);
+      ctx.stroke();
+
+      // Rotating density drum
+      ctx.save();
+      ctx.translate(dx, dy);
+      ctx.shadowColor = i % 2 === 0 ? "#00e5ff" : "#a855f7";
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = "rgba(8, 18, 42, 0.92)";
+      ctx.strokeStyle = i % 2 === 0 ? "#00e5ff" : "#a855f7";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = i % 2 === 0 ? "#00e5ff" : "#ff8c00";
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Central axis hub
+    ctx.save();
+    ctx.shadowColor = primaryGlow;
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = "rgba(6, 16, 36, 0.95)";
+    ctx.strokeStyle = primaryGlow;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
   function renderGameplay() {
     renderMetallicPlatforms();
     renderEnergyLines();
     renderDensityDrums();
-    renderOuterCollectorRings();
+    renderCentrifugeRig();
     renderCentralPressureGauge();
 
     // Mixed ore / isotope particles
