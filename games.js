@@ -118,6 +118,11 @@
       drumCount: 4,
       drumRadius: 28,
       drums: [],
+      collectorRings: [
+        { id: "light-ring", acceptedCategory: "light", label: "LIGHT", radius: 296, color: "#00e5ff", glowTimer: 0, warningTimer: 0 },
+        { id: "medium-ring", acceptedCategory: "medium", label: "MEDIUM", radius: 314, color: "#a855f7", glowTimer: 0, warningTimer: 0 },
+        { id: "heavy-ring", acceptedCategory: "heavy", label: "HEAVY", radius: 332, color: "#ff8c00", glowTimer: 0, warningTimer: 0 }
+      ],
       angle: 0,
       rotationSpeed: 0,         // current angular velocity (rad/s, signed)
       maxRotationSpeed: 3.2,    // configured speed limit (rad/s)
@@ -609,12 +614,17 @@
   }
 
   function handleCollisions() {
+    const collectors = state.centrifugeRig.collectorRings;
+
     for (let i = state.isotopes.length - 1; i >= 0; i--) {
       const iso = state.isotopes[i];
+
+      // Player orbital collector interception
       if (circlesCollide(state.player, iso)) {
         if (iso.type === "stable") {
           state.score += 100;
           state.stability = Math.min(100, state.stability + 2);
+          state.collectedCounts.light += 1;
           sound.collect();
           spawnSparks(iso.x, iso.y, "#00e5ff", 10);
         } else {
@@ -623,6 +633,28 @@
           spawnSparks(iso.x, iso.y, "#ff8c00", 14);
         }
         state.isotopes.splice(i, 1);
+        continue;
+      }
+
+      // Outer collector ring detection
+      const dist = Math.hypot(iso.x - CENTER_X, iso.y - CENTER_Y);
+      for (const ring of collectors) {
+        if (Math.abs(dist - ring.radius) <= iso.radius + 4) {
+          if (iso.category === ring.acceptedCategory) {
+            state.collectedCounts[iso.category] += 1;
+            state.score += 100;
+            ring.glowTimer = 0.35;
+            sound.collect();
+            spawnSparks(iso.x, iso.y, ring.color, 12);
+          } else {
+            state.stability = Math.max(0, state.stability - 10);
+            ring.warningTimer = 0.45;
+            sound.hazard();
+            spawnSparks(iso.x, iso.y, "#ff4d6d", 12);
+          }
+          state.isotopes.splice(i, 1);
+          break;
+        }
       }
     }
   }
@@ -642,15 +674,18 @@
     const roll = Math.random();
 
     let type = "stable";
+    let category = "light";
     let hue = "#00e5ff";
     let radius = 8;
 
     if (roll < lvl.volatileChance) {
       type = "volatile";
+      category = "heavy";
       hue = "#ff8c00";
       radius = 10;
     } else if (roll < lvl.volatileChance + 0.25) {
       type = "heavy";
+      category = "medium";
       hue = "#a855f7";
       radius = 11;
     }
@@ -662,6 +697,7 @@
       vy: Math.sin(angle) * speed,
       radius,
       type,
+      category,
       hue
     });
   }
@@ -835,6 +871,11 @@
 
       rig.angle += rig.rotationSpeed * dt;
       updateDrumPhysics(dt);
+
+      for (const ring of rig.collectorRings) {
+        if (ring.glowTimer > 0) ring.glowTimer = Math.max(0, ring.glowTimer - dt);
+        if (ring.warningTimer > 0) ring.warningTimer = Math.max(0, ring.warningTimer - dt);
+      }
     } else {
       rig.angle += 0.35 * rig.rotationDirection * dt;
     }
@@ -1291,21 +1332,27 @@
     ctx.save();
     ctx.translate(rig.x, rig.y);
 
-    // Outer collector rings (availability influenced by half-life decay)
+    // Three clearly distinguishable outer collector rings (light, medium, heavy)
     const activeRoutes = state.decayIntensity >= 0.5 ? 6 : 4;
-    for (let i = 0; i < 6; i++) {
-      const start = (i * Math.PI) / 3 + rig.angle * 0.4;
-      const routeAvailable = i < activeRoutes;
-      ctx.save();
-      ctx.shadowColor = routeAvailable ? (i % 2 === 0 ? primaryGlow : "#a855f7") : "#334155";
-      ctx.shadowBlur = routeAvailable ? 12 * state.decayIntensity : 0;
-      ctx.strokeStyle = routeAvailable ? (i % 2 === 0 ? primaryGlow : "#a855f7") : "rgba(100, 116, 139, 0.3)";
-      ctx.lineWidth = routeAvailable ? 5 : 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, rig.outerCollectorRadius, start, start + 0.68);
-      ctx.stroke();
-      ctx.restore();
-    }
+    rig.collectorRings.forEach((ring, rIdx) => {
+      const isWarning = ring.warningTimer > 0;
+      const isGlowing = ring.glowTimer > 0;
+      const ringColor = isWarning ? "#ff4d6d" : ring.color;
+
+      for (let i = 0; i < 6; i++) {
+        const start = (i * Math.PI) / 3 + rig.angle * (0.25 + rIdx * 0.1);
+        const routeAvailable = i < activeRoutes;
+        ctx.save();
+        ctx.shadowColor = isWarning || isGlowing ? ringColor : routeAvailable ? ringColor : "#334155";
+        ctx.shadowBlur = isWarning ? 22 : isGlowing ? 20 : routeAvailable ? 8 * state.decayIntensity : 0;
+        ctx.strokeStyle = routeAvailable ? ringColor : "rgba(100, 116, 139, 0.25)";
+        ctx.lineWidth = isWarning || isGlowing ? 5.5 : routeAvailable ? 3.5 : 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, ring.radius, start, start + 0.68);
+        ctx.stroke();
+        ctx.restore();
+      }
+    });
 
     // Large circular containment ring
     ctx.save();
