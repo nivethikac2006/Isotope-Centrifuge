@@ -171,31 +171,59 @@
     transitionTo(SCREENS.PLAYING);
   }
 
+  let nextOreId = 1;
+
+  function createOreParticle(spec, maxRadius) {
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.random() * maxRadius;
+    return {
+      id: `ore-${nextOreId++}`,
+      category: spec.category,
+      x: Math.cos(a) * r,
+      y: Math.sin(a) * r,
+      vx: 0,
+      vy: 0,
+      ax: 0,
+      ay: 0,
+      density: spec.density,
+      color: spec.color,
+      radius: spec.radius,
+      behavior: spec.behavior,
+      collected: false
+    };
+  }
+
   function initCentrifugeDrums() {
     const rig = state.centrifugeRig;
-    const oreTypes = [
-      { label: "light", density: 0.35, color: "#00e5ff", radius: 2.6 },
-      { label: "medium", density: 0.68, color: "#a855f7", radius: 3.2 },
-      { label: "heavy", density: 1.0, color: "#ff8c00", radius: 3.8 }
-    ];
+    nextOreId = 1;
+
+    const oreCategories = {
+      light: { category: "light", density: 0.35, color: "#00e5ff", radius: 2.6, behavior: "inner_buoyant" },
+      medium: { category: "medium", density: 0.68, color: "#a855f7", radius: 3.2, behavior: "orbital_drift" },
+      heavy: { category: "heavy", density: 1.0, color: "#ff8c00", radius: 3.8, behavior: "outer_centrifugal" }
+    };
+    const categoryKeys = ["light", "medium", "heavy"];
+    const maxR = rig.drumRadius - 6;
 
     rig.drums = Array.from({ length: rig.drumCount }, (_, drumIndex) => {
-      const ores = Array.from({ length: 12 }, () => {
-        const spec = oreTypes[Math.floor(Math.random() * oreTypes.length)];
-        const a = Math.random() * Math.PI * 2;
-        const r = Math.random() * (rig.drumRadius - 6);
-        return {
-          x: Math.cos(a) * r,
-          y: Math.sin(a) * r,
-          vx: 0,
-          vy: 0,
-          ax: 0,
-          ay: 0,
-          density: spec.density,
-          color: spec.color,
-          radius: spec.radius
-        };
-      });
+      // Controlled random generation: guarantee 3 of each category + 3 weighted random ores
+      const ores = [
+        createOreParticle(oreCategories.light, maxR),
+        createOreParticle(oreCategories.light, maxR),
+        createOreParticle(oreCategories.light, maxR),
+        createOreParticle(oreCategories.medium, maxR),
+        createOreParticle(oreCategories.medium, maxR),
+        createOreParticle(oreCategories.medium, maxR),
+        createOreParticle(oreCategories.heavy, maxR),
+        createOreParticle(oreCategories.heavy, maxR),
+        createOreParticle(oreCategories.heavy, maxR)
+      ];
+
+      for (let i = 0; i < 3; i++) {
+        const pick = oreCategories[categoryKeys[Math.floor(Math.random() * categoryKeys.length)]];
+        ores.push(createOreParticle(pick, maxR));
+      }
+
       return { index: drumIndex, ores };
     });
   }
