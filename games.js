@@ -66,6 +66,16 @@
     collect() {
       this.playTone(620, 0.12, "sine", 0.08, 1040);
     },
+    bell() {
+      this.playTone(880, 0.22, "sine", 0.07, 1320);
+      this.playTone(1318.5, 0.18, "triangle", 0.05, 1760);
+    },
+    chord() {
+      // Rich harmonic chord for challenging Level 2+
+      [261.63, 311.13, 392.0, 493.88].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, 0.28, "triangle", 0.045), idx * 25);
+      });
+    },
     hazard() {
       this.playTone(190, 0.2, "sawtooth", 0.09, 75);
     }
@@ -85,10 +95,10 @@
   });
 
   const LEVELS = [
-    { id: 1, name: "TUTORIAL: TRAINING LAB", isTutorial: true, targetOres: 5, speedMul: 0.75, spawnRate: 1.05, volatileChance: 0, color: "#22c55e" },
-    { id: 2, name: "SECTOR I: ALPHA RING", isTutorial: false, targetOres: 8, speedMul: 1.0, spawnRate: 0.78, volatileChance: 0.25, color: "#00e5ff" },
-    { id: 3, name: "SECTOR II: BETA FLUX", isTutorial: false, targetOres: 12, speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, color: "#a855f7" },
-    { id: 4, name: "SECTOR III: GAMMA CORE", isTutorial: false, targetOres: 15, speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, color: "#ff8c00" }
+    { id: 1, name: "TUTORIAL: TRAINING LAB", isTutorial: true, targetOres: 5, speedMul: 0.75, spawnRate: 1.05, volatileChance: 0, gateCount: 0, extraTokens: false, windEnabled: false, counterweightEnabled: false, color: "#22c55e" },
+    { id: 2, name: "SECTOR I: HARMONIC GAUNTLET", isTutorial: false, targetOres: 10, speedMul: 1.15, spawnRate: 0.68, volatileChance: 0.28, gateCount: 3, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#00e5ff" },
+    { id: 3, name: "SECTOR II: BETA FLUX", isTutorial: false, targetOres: 12, speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, gateCount: 4, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#a855f7" },
+    { id: 4, name: "SECTOR III: GAMMA CORE", isTutorial: false, targetOres: 15, speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, gateCount: 4, extraTokens: true, windEnabled: true, counterweightEnabled: true, color: "#ff8c00" }
   ];
 
   const state = {
@@ -152,6 +162,12 @@
     },
     isotopes: [],
     sparks: [],
+    tokens: [],
+    gates: [],
+    hazards: {
+      wind: { active: false, vx: 0, vy: 0, timer: 0 },
+      counterweight: { active: false, angle: 0, torque: 0 }
+    },
     bgParticles: []
   };
 
@@ -251,6 +267,17 @@
     state.decayIntensity = 1.0;
     state.isotopes = [];
     state.sparks = [];
+    state.tokens = [];
+
+    const lvl = LEVELS[state.currentLevel - 1] || LEVELS[0];
+    state.gates = Array.from({ length: lvl.gateCount || 0 }, (_, idx) => ({
+      angle: (idx * Math.PI * 2) / lvl.gateCount,
+      radius: 245,
+      arcSpan: 0.36
+    }));
+
+    state.hazards.wind = { active: !!lvl.windEnabled, vx: 18, vy: -8, timer: 0 };
+    state.hazards.counterweight = { active: !!lvl.counterweightEnabled, angle: 0, torque: 0.45 };
     state.player.angle = 0;
     state.centrifugeRig.angle = 0;
     state.centrifugeRig.rotationDirection = 1;
@@ -961,6 +988,43 @@
     if (state.spawnTimer >= lvl.spawnRate) {
       state.spawnTimer = 0;
       spawnIsotope();
+      if (lvl.extraTokens && Math.random() < 0.35) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 130 + Math.random() * 110;
+        state.tokens.push({
+          x: CENTER_X + Math.cos(a) * r,
+          y: CENTER_Y + Math.sin(a) * r,
+          radius: 9,
+          life: 6.0
+        });
+      }
+    }
+
+    // Update gates & prepared wind/counterweight hazards
+    for (const g of state.gates) {
+      g.angle += 0.55 * dt;
+    }
+    if (state.hazards.wind.active) {
+      state.hazards.wind.timer += dt;
+      state.hazards.wind.vx = Math.cos(state.hazards.wind.timer * 0.7) * 22;
+      state.hazards.wind.vy = Math.sin(state.hazards.wind.timer * 0.7) * 14;
+    }
+    if (state.hazards.counterweight.active) {
+      state.hazards.counterweight.angle -= 0.75 * dt;
+    }
+
+    for (let i = state.tokens.length - 1; i >= 0; i--) {
+      const tok = state.tokens[i];
+      tok.life -= dt;
+      if (circlesCollide(state.player, tok)) {
+        state.score += 150;
+        sound.bell();
+        if (state.currentLevel >= 2) sound.chord();
+        spawnSparks(tok.x, tok.y, "#facc15", 12);
+        state.tokens.splice(i, 1);
+      } else if (tok.life <= 0) {
+        state.tokens.splice(i, 1);
+      }
     }
 
     for (let i = state.isotopes.length - 1; i >= 0; i--) {
@@ -1528,6 +1592,31 @@
     renderDensityDrums();
     renderCentrifugeRig();
     renderCentralPressureGauge();
+
+    // Multiple containment gates (Level 2+)
+    for (const g of state.gates) {
+      ctx.save();
+      ctx.strokeStyle = "#facc15";
+      ctx.shadowColor = "#facc15";
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(CENTER_X, CENTER_Y, g.radius, g.angle - g.arcSpan / 2, g.angle + g.arcSpan / 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Extra bonus tokens (Level 2+)
+    for (const tok of state.tokens) {
+      ctx.save();
+      ctx.shadowColor = "#facc15";
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.arc(tok.x, tok.y, tok.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Mixed ore / isotope particles (modulated by half-life decay intensity)
     for (const iso of state.isotopes) {
