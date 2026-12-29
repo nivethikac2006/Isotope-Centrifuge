@@ -403,16 +403,30 @@
     const lvl = LEVELS[state.currentLevel - 1] || LEVELS[0];
     const angle = Math.random() * Math.PI * 2;
     const speed = (115 + Math.random() * 85) * lvl.speedMul;
-    const isVolatile = Math.random() < lvl.volatileChance;
+    const roll = Math.random();
+
+    let type = "stable";
+    let hue = "#00e5ff";
+    let radius = 8;
+
+    if (roll < lvl.volatileChance) {
+      type = "volatile";
+      hue = "#ff8c00";
+      radius = 10;
+    } else if (roll < lvl.volatileChance + 0.25) {
+      type = "heavy";
+      hue = "#a855f7";
+      radius = 11;
+    }
 
     state.isotopes.push({
-      x: CENTER_X + Math.cos(angle) * 28,
-      y: CENTER_Y + Math.sin(angle) * 28,
+      x: CENTER_X + Math.cos(angle) * 56,
+      y: CENTER_Y + Math.sin(angle) * 56,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed,
-      radius: isVolatile ? 10 : 8,
-      type: isVolatile ? "volatile" : "stable",
-      hue: isVolatile ? "#ff8c00" : "#00e5ff"
+      radius,
+      type,
+      hue
     });
   }
 
@@ -783,8 +797,153 @@
     }
   }
 
+  function renderMetallicPlatforms() {
+    const platforms = [
+      { x: 24, y: 120, w: 170, h: 480 },
+      { x: LOGICAL_WIDTH - 194, y: 120, w: 170, h: 480 }
+    ];
+
+    for (const p of platforms) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(p.x, p.y, p.x + p.w, p.y + p.h);
+      grad.addColorStop(0, "rgba(18, 30, 56, 0.88)");
+      grad.addColorStop(1, "rgba(8, 14, 30, 0.92)");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "rgba(0, 229, 255, 0.28)";
+      ctx.lineWidth = 1.5;
+
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Metallic trim & rivets
+      ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+      for (let ry = p.y + 18; ry <= p.y + p.h - 18; ry += 44) {
+        ctx.beginPath();
+        ctx.arc(p.x + 12, ry, 2.5, 0, Math.PI * 2);
+        ctx.arc(p.x + p.w - 12, ry, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function renderEnergyLines() {
+    ctx.save();
+    const conduits = [
+      { x1: 194, y1: 220, x2: CENTER_X - 285, y2: 260, color: "#00e5ff" },
+      { x1: 194, y1: 500, x2: CENTER_X - 285, y2: 460, color: "#a855f7" },
+      { x1: LOGICAL_WIDTH - 194, y1: 220, x2: CENTER_X + 285, y2: 260, color: "#00e5ff" },
+      { x1: LOGICAL_WIDTH - 194, y1: 500, x2: CENTER_X + 285, y2: 460, color: "#a855f7" }
+    ];
+
+    for (const c of conduits) {
+      ctx.shadowColor = c.color;
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(c.x1, c.y1);
+      ctx.lineTo((c.x1 + c.x2) / 2, c.y1);
+      ctx.lineTo(c.x2, c.y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function renderDensityDrums() {
+    const drumPositions = [
+      { x: 109, y: 240, fill: 0.72, color: "#00e5ff", label: "DRUM A1" },
+      { x: 109, y: 460, fill: 0.54, color: "#a855f7", label: "DRUM A2" },
+      { x: LOGICAL_WIDTH - 109, y: 240, fill: 0.65, color: "#00e5ff", label: "DRUM B1" },
+      { x: LOGICAL_WIDTH - 109, y: 460, fill: 0.82, color: "#ff8c00", label: "DRUM B2" }
+    ];
+
+    for (const d of drumPositions) {
+      ctx.save();
+      ctx.fillStyle = "rgba(6, 14, 32, 0.9)";
+      ctx.strokeStyle = d.color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(d.x - 42, d.y - 64, 84, 128, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Animated density level
+      const wave = 0.04 * Math.sin(state.pulsePhase + d.x);
+      const levelH = 104 * Math.min(1, Math.max(0.1, d.fill + wave));
+      ctx.fillStyle = d.color;
+      ctx.globalAlpha = 0.35;
+      ctx.fillRect(d.x - 34, d.y + 52 - levelH, 68, levelH);
+      ctx.globalAlpha = 1;
+
+      ctx.fillStyle = "#dff6ff";
+      ctx.font = "bold 11px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(d.label, d.x, d.y - 44);
+      ctx.restore();
+    }
+  }
+
+  function renderCentralPressureGauge() {
+    ctx.save();
+    ctx.translate(CENTER_X, CENTER_Y);
+
+    // Outer gauge housing
+    ctx.fillStyle = "rgba(5, 12, 28, 0.92)";
+    ctx.strokeStyle = "#00e5ff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Pressure arc
+    const ratio = Math.max(0, Math.min(1, state.stability / 100));
+    const gaugeColor = ratio > 0.45 ? "#00e5ff" : "#ff8c00";
+    ctx.strokeStyle = gaugeColor;
+    ctx.shadowColor = gaugeColor;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 40, -Math.PI * 0.75, -Math.PI * 0.75 + Math.PI * 1.5 * ratio);
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#eafaff";
+    ctx.font = "bold 15px Consolas, monospace";
+    ctx.fillText(`${state.stability}%`, 0, 5);
+    ctx.fillStyle = "rgba(180, 235, 255, 0.75)";
+    ctx.font = "9px Consolas, monospace";
+    ctx.fillText("PRESSURE", 0, 20);
+
+    ctx.restore();
+  }
+
+  function renderOuterCollectorRings() {
+    ctx.save();
+    ctx.translate(CENTER_X, CENTER_Y);
+    for (let i = 0; i < 6; i++) {
+      const start = (i * Math.PI) / 3 + state.cyclotronAngle * 0.25;
+      ctx.strokeStyle = i % 2 === 0 ? "rgba(0, 229, 255, 0.55)" : "rgba(168, 85, 247, 0.55)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 315, start, start + 0.65);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function renderGameplay() {
-    // Isotopes
+    renderMetallicPlatforms();
+    renderEnergyLines();
+    renderDensityDrums();
+    renderOuterCollectorRings();
+    renderCentralPressureGauge();
+
+    // Mixed ore / isotope particles
     for (const iso of state.isotopes) {
       ctx.save();
       ctx.shadowColor = iso.hue;
@@ -796,12 +955,12 @@
       ctx.restore();
     }
 
-    // Player collector
+    // Player orbital collector
     ctx.save();
     ctx.shadowColor = "#00e5ff";
     ctx.shadowBlur = 18;
     ctx.strokeStyle = "#80f3ff";
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.arc(
       CENTER_X,
@@ -826,10 +985,10 @@
     }
     ctx.globalAlpha = 1;
 
-    // HUD
+    // Scientific HUD & orange warning indicator
     ctx.save();
-    ctx.fillStyle = "rgba(6, 16, 36, 0.78)";
-    ctx.strokeStyle = "rgba(0, 229, 255, 0.35)";
+    ctx.fillStyle = "rgba(6, 16, 36, 0.82)";
+    ctx.strokeStyle = "rgba(0, 229, 255, 0.38)";
     ctx.lineWidth = 1;
     ctx.fillRect(24, 20, 285, 86);
     ctx.strokeRect(24, 20, 285, 86);
@@ -842,6 +1001,12 @@
     ctx.font = "13px Consolas, monospace";
     ctx.fillText(`YIELD SCORE : ${state.score}`, 38, 68);
     ctx.fillText(`CORE STAB.  : ${state.stability}%`, 38, 90);
+
+    if (state.stability <= 40) {
+      ctx.fillStyle = "#ff8c00";
+      ctx.font = "bold 13px Consolas, monospace";
+      ctx.fillText("! WARNING: CORE PRESSURE CRITICAL !", CENTER_X - 135, 42);
+    }
 
     ctx.fillStyle = "rgba(180, 235, 255, 0.75)";
     ctx.font = "12px Consolas, monospace";
