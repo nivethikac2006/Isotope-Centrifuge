@@ -109,9 +109,12 @@
       drumOrbitRadius: 175,
       drumCount: 4,
       angle: 0,
-      rotationSpeed: 0.85,      // radians per second
-      rotationDirection: 1,     // 1 = clockwise, -1 = counter-clockwise
-      operatingState: "ACTIVE"  // "ACTIVE" | "OVERDRIVE" | "STANDBY" | "CRITICAL"
+      rotationSpeed: 0,         // current angular velocity (rad/s, signed)
+      maxRotationSpeed: 3.2,    // configured speed limit (rad/s)
+      acceleration: 6.5,        // angular acceleration (rad/s^2)
+      damping: 3.0,             // smooth deceleration when no input
+      rotationDirection: 1,     // 1 = clockwise, -1 = counterclockwise
+      operatingState: "ACTIVE"  // "ACTIVE" | "CRITICAL"
     },
     transition: {
       active: false,
@@ -172,7 +175,8 @@
     state.player.angle = 0;
     state.centrifugeRig.angle = 0;
     state.centrifugeRig.rotationDirection = 1;
-    state.centrifugeRig.rotationSpeed = 0.85 * ((LEVELS[state.currentLevel - 1] || LEVELS[0]).speedMul);
+    state.centrifugeRig.rotationSpeed = 0;
+    state.centrifugeRig.maxRotationSpeed = 3.2 * ((LEVELS[state.currentLevel - 1] || LEVELS[0]).speedMul);
     state.centrifugeRig.operatingState = "ACTIVE";
     updatePlayerPosition();
   }
@@ -407,6 +411,8 @@
     keys: new Set(),
     pointer: {
       active: false,
+      dragging: false,
+      lastAngle: 0,
       x: CENTER_X,
       y: CENTER_Y
     },
@@ -463,6 +469,23 @@
     input.pointer.y = coords.y;
     input.pointer.active = true;
 
+    if (input.pointer.dragging && state.current === SCREENS.PLAYING) {
+      const currentAngle = Math.atan2(coords.y - CENTER_Y, coords.x - CENTER_X);
+      let delta = currentAngle - input.pointer.lastAngle;
+      if (delta > Math.PI) delta -= Math.PI * 2;
+      if (delta < -Math.PI) delta += Math.PI * 2;
+
+      const rig = state.centrifugeRig;
+      rig.rotationSpeed = Math.max(
+        -rig.maxRotationSpeed,
+        Math.min(rig.maxRotationSpeed, rig.rotationSpeed + delta * 18)
+      );
+      if (Math.abs(rig.rotationSpeed) > 0.01) {
+        rig.rotationDirection = rig.rotationSpeed >= 0 ? 1 : -1;
+      }
+      input.pointer.lastAngle = currentAngle;
+    }
+
     const buttons = getActiveButtons();
     let foundId = null;
     for (const btn of buttons) {
@@ -476,7 +499,7 @@
       sound.hover();
     }
     input.hoveredButtonId = foundId;
-    canvas.style.cursor = foundId ? "pointer" : "crosshair";
+    canvas.style.cursor = foundId ? "pointer" : input.pointer.dragging ? "grabbing" : "crosshair";
   });
 
   canvas.addEventListener("mousedown", (event) => {
@@ -488,6 +511,19 @@
         btn.action();
         return;
       }
+    }
+
+    if (state.current === SCREENS.PLAYING) {
+      input.pointer.dragging = true;
+      input.pointer.lastAngle = Math.atan2(coords.y - CENTER_Y, coords.x - CENTER_X);
+      canvas.style.cursor = "grabbing";
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (input.pointer.dragging) {
+      input.pointer.dragging = false;
+      canvas.style.cursor = input.hoveredButtonId ? "pointer" : "crosshair";
     }
   });
 
@@ -637,8 +673,34 @@
     const rig = state.centrifugeRig;
     if (state.current === SCREENS.PLAYING) {
       rig.operatingState = state.stability <= 40 ? "CRITICAL" : "ACTIVE";
-      const stateMul = rig.operatingState === "CRITICAL" ? 1.35 : 1.0;
-      rig.angle += rig.rotationSpeed * rig.rotationDirection * stateMul * dt;
+
+      let accelInput = 0;
+      if (input.keys.has("a") || input.keys.has("arrowleft")) accelInput -= 1;
+      if (input.keys.has("d") || input.keys.has("arrowright")) accelInput += 1;
+
+      if (accelInput !== 0) {
+        rig.rotationSpeed += accelInput * rig.acceleration * dt;
+      } else if (!input.pointer.dragging) {
+        // Smooth damping when no rotation input is active
+        const damp = rig.damping * dt;
+        if (Math.abs(rig.rotationSpeed) <= damp) {
+          rig.rotationSpeed = 0;
+        } else {
+          rig.rotationSpeed -= Math.sign(rig.rotationSpeed) * damp;
+        }
+      }
+
+      // Clamp to configured speed limits
+      rig.rotationSpeed = Math.max(
+        -rig.maxRotationSpeed,
+        Math.min(rig.maxRotationSpeed, rig.rotationSpeed)
+      );
+
+      if (Math.abs(rig.rotationSpeed) > 0.01) {
+        rig.rotationDirection = rig.rotationSpeed >= 0 ? 1 : -1;
+      }
+
+      rig.angle += rig.rotationSpeed * dt;
     } else {
       rig.angle += 0.35 * rig.rotationDirection * dt;
     }
@@ -1223,8 +1285,8 @@
     ctx.fillStyle = "rgba(6, 16, 36, 0.82)";
     ctx.strokeStyle = "rgba(0, 229, 255, 0.38)";
     ctx.lineWidth = 1;
-    ctx.fillRect(24, 20, 285, 86);
-    ctx.strokeRect(24, 20, 285, 86);
+    ctx.fillRect(24, 20, 305, 110);
+    ctx.strokeRect(24, 20, 305, 110);
 
     ctx.fillStyle = "#00e5ff";
     ctx.font = "bold 14px Consolas, monospace";
@@ -1234,6 +1296,15 @@
     ctx.font = "13px Consolas, monospace";
     ctx.fillText(`YIELD SCORE : ${state.score}`, 38, 68);
     ctx.fillText(`CORE STAB.  : ${state.stability}%`, 38, 90);
+
+    const rig = state.centrifugeRig;
+    const dirLabel = Math.abs(rig.rotationSpeed) < 0.02 ? "IDLE" : rig.rotationDirection > 0 ? "CW" : "CCW";
+    ctx.fillStyle = "#a855f7";
+    ctx.fillText(
+      `RIG ROTATION: ${dirLabel} (${Math.abs(rig.rotationSpeed).toFixed(2)} rad/s)`,
+      38,
+      112
+    );
 
     if (state.stability <= 40) {
       ctx.fillStyle = "#ff8c00";
