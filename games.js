@@ -158,7 +158,8 @@
       angularSpeed: 3.4,
       x: CENTER_X + 215,
       y: CENTER_Y,
-      radius: 16
+      radius: 16,
+      trailHitCooldown: 0
     },
     isotopes: [],
     sparks: [],
@@ -648,9 +649,29 @@
 
   function handleCollisions() {
     const collectors = state.centrifugeRig.collectorRings;
+    const lvl = LEVELS[state.currentLevel - 1] || LEVELS[0];
 
     for (let i = state.isotopes.length - 1; i >= 0; i--) {
       const iso = state.isotopes[i];
+
+      // Moving decaying particle trail collision (blocks player & applies penalty, disabled in tutorial)
+      if (!lvl.isTutorial && state.player.trailHitCooldown <= 0 && iso.trail && iso.trail.length > 0) {
+        for (const pt of iso.trail) {
+          const dx = state.player.x - pt.x;
+          const dy = state.player.y - pt.y;
+          const hitR = state.player.radius + iso.radius * 0.65;
+          if (dx * dx + dy * dy <= hitR * hitR) {
+            state.player.trailHitCooldown = 0.5;
+            state.player.angle -= Math.sign(state.centrifugeRig.rotationDirection || 1) * 0.14;
+            updatePlayerPosition();
+            state.pressure = Math.min(100, state.pressure + 10);
+            state.stability = Math.max(0, state.stability - 8);
+            sound.hazard();
+            spawnSparks(state.player.x, state.player.y, "#ff4d6d", 10);
+            break;
+          }
+        }
+      }
 
       // Player orbital collector interception
       if (circlesCollide(state.player, iso)) {
@@ -962,6 +983,10 @@
 
     if (state.current !== SCREENS.PLAYING) {
       return;
+    }
+
+    if (state.player.trailHitCooldown > 0) {
+      state.player.trailHitCooldown = Math.max(0, state.player.trailHitCooldown - dt);
     }
 
     // Synchronize half-life decay with gameplay time
