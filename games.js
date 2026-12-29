@@ -108,6 +108,8 @@
       outerCollectorRadius: 318,
       drumOrbitRadius: 175,
       drumCount: 4,
+      drumRadius: 28,
+      drums: [],
       angle: 0,
       rotationSpeed: 0,         // current angular velocity (rad/s, signed)
       maxRotationSpeed: 3.2,    // configured speed limit (rad/s)
@@ -166,6 +168,35 @@
     transitionTo(SCREENS.PLAYING);
   }
 
+  function initCentrifugeDrums() {
+    const rig = state.centrifugeRig;
+    const oreTypes = [
+      { label: "light", density: 0.35, color: "#00e5ff", radius: 2.6 },
+      { label: "medium", density: 0.68, color: "#a855f7", radius: 3.2 },
+      { label: "heavy", density: 1.0, color: "#ff8c00", radius: 3.8 }
+    ];
+
+    rig.drums = Array.from({ length: rig.drumCount }, (_, drumIndex) => {
+      const ores = Array.from({ length: 12 }, () => {
+        const spec = oreTypes[Math.floor(Math.random() * oreTypes.length)];
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * (rig.drumRadius - 6);
+        return {
+          x: Math.cos(a) * r,
+          y: Math.sin(a) * r,
+          vx: 0,
+          vy: 0,
+          ax: 0,
+          ay: 0,
+          density: spec.density,
+          color: spec.color,
+          radius: spec.radius
+        };
+      });
+      return { index: drumIndex, ores };
+    });
+  }
+
   function resetSimulation() {
     state.score = 0;
     state.stability = 100;
@@ -178,6 +209,7 @@
     state.centrifugeRig.rotationSpeed = 0;
     state.centrifugeRig.maxRotationSpeed = 3.2 * ((LEVELS[state.currentLevel - 1] || LEVELS[0]).speedMul);
     state.centrifugeRig.operatingState = "ACTIVE";
+    initCentrifugeDrums();
     updatePlayerPosition();
   }
 
@@ -655,6 +687,44 @@
     }
   }
 
+  function updateDrumPhysics(dt) {
+    const rig = state.centrifugeRig;
+    const spinStrength = Math.abs(rig.rotationSpeed);
+    const maxR = rig.drumRadius - 4;
+
+    for (const drum of rig.drums) {
+      for (const ore of drum.ores) {
+        const dist = Math.hypot(ore.x, ore.y) || 0.001;
+        const nx = ore.x / dist;
+        const ny = ore.y / dist;
+
+        // Centrifugal acceleration pushes heavier ores outward; lighter ores stay closer to center
+        const centrifugal = spinStrength * spinStrength * ore.density * 26;
+        const inwardRestoring = (1.15 - ore.density) * 18;
+        const netRadialAccel = centrifugal - inwardRestoring;
+
+        ore.ax = nx * netRadialAccel + (Math.random() - 0.5) * 6;
+        ore.ay = ny * netRadialAccel + (Math.random() - 0.5) * 6;
+
+        ore.vx = (ore.vx + ore.ax * dt) * 0.9;
+        ore.vy = (ore.vy + ore.ay * dt) * 0.9;
+
+        ore.x += ore.vx * dt;
+        ore.y += ore.vy * dt;
+
+        // Keep ore particles inside the drum boundary
+        const newDist = Math.hypot(ore.x, ore.y);
+        if (newDist > maxR) {
+          const clampScale = maxR / newDist;
+          ore.x *= clampScale;
+          ore.y *= clampScale;
+          ore.vx *= -0.35;
+          ore.vy *= -0.35;
+        }
+      }
+    }
+  }
+
   function updateGame(dt) {
     updateButtonAnimations(dt);
     updateTransition(dt);
@@ -701,6 +771,7 @@
       }
 
       rig.angle += rig.rotationSpeed * dt;
+      updateDrumPhysics(dt);
     } else {
       rig.angle += 0.35 * rig.rotationDirection * dt;
     }
@@ -1203,14 +1274,32 @@
       ctx.strokeStyle = i % 2 === 0 ? "#00e5ff" : "#a855f7";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.arc(0, 0, rig.drumRadius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = i % 2 === 0 ? "#00e5ff" : "#ff8c00";
+      // Inner separation zone ring (visualizes light vs heavy stratification)
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "rgba(255, 140, 0, 0.28)";
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(0, 0, 7, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(0, 0, rig.drumRadius * 0.52, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Mixed ore particles inside the drum
+      const drum = rig.drums[i];
+      if (drum) {
+        for (const ore of drum.ores) {
+          ctx.save();
+          ctx.shadowColor = ore.color;
+          ctx.shadowBlur = 6;
+          ctx.fillStyle = ore.color;
+          ctx.beginPath();
+          ctx.arc(ore.x, ore.y, ore.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
       ctx.restore();
     }
     ctx.restore();
@@ -1416,6 +1505,7 @@
   }
 
   initBgParticles();
+  initCentrifugeDrums();
   updatePlayerPosition();
   requestAnimationFrame(gameLoop);
 })();
