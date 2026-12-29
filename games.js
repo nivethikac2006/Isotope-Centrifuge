@@ -96,6 +96,7 @@
     elapsedTime: 0,
     score: 0,
     stability: 100,
+    pressure: 20,             // 0% - 100% central pressure gauge
     collectedCounts: {
       light: 0,
       medium: 0,
@@ -125,10 +126,12 @@
       ],
       angle: 0,
       rotationSpeed: 0,         // current angular velocity (rad/s, signed)
+      speedSetting: 1.0,        // adjustable speed multiplier (0.4 - 1.5)
       maxRotationSpeed: 3.2,    // configured speed limit (rad/s)
       acceleration: 6.5,        // angular acceleration (rad/s^2)
       damping: 3.0,             // smooth deceleration when no input
       rotationDirection: 1,     // 1 = clockwise, -1 = counterclockwise
+      alignmentQuality: 1.0,    // 0 (poor) to 1 (good)
       operatingState: "ACTIVE"  // "ACTIVE" | "CRITICAL"
     },
     transition: {
@@ -241,6 +244,7 @@
   function resetSimulation() {
     state.score = 0;
     state.stability = 100;
+    state.pressure = 20;
     state.collectedCounts = { light: 0, medium: 0, heavy: 0 };
     state.spawnTimer = 0;
     state.decayTimer = 0;
@@ -251,6 +255,8 @@
     state.centrifugeRig.angle = 0;
     state.centrifugeRig.rotationDirection = 1;
     state.centrifugeRig.rotationSpeed = 0;
+    state.centrifugeRig.speedSetting = 1.0;
+    state.centrifugeRig.alignmentQuality = 1.0;
     state.centrifugeRig.maxRotationSpeed = 3.2 * ((LEVELS[state.currentLevel - 1] || LEVELS[0]).speedMul);
     state.centrifugeRig.operatingState = "ACTIVE";
     initCentrifugeDrums();
@@ -629,6 +635,7 @@
           spawnSparks(iso.x, iso.y, "#00e5ff", 10);
         } else {
           state.stability = Math.max(0, state.stability - 15);
+          state.pressure = Math.min(100, state.pressure + 14);
           sound.hazard();
           spawnSparks(iso.x, iso.y, "#ff8c00", 14);
         }
@@ -648,6 +655,7 @@
             spawnSparks(iso.x, iso.y, ring.color, 12);
           } else {
             state.stability = Math.max(0, state.stability - 10);
+            state.pressure = Math.min(100, state.pressure + 12);
             ring.warningTimer = 0.45;
             sound.hazard();
             spawnSparks(iso.x, iso.y, "#ff4d6d", 12);
@@ -847,8 +855,18 @@
       if (input.keys.has("a") || input.keys.has("arrowleft")) accelInput -= 1;
       if (input.keys.has("d") || input.keys.has("arrowright")) accelInput += 1;
 
+      // Speed adjustment controls (W/S or Up/Down arrows)
+      if (input.keys.has("w") || input.keys.has("arrowup")) {
+        rig.speedSetting = Math.min(1.5, rig.speedSetting + 0.6 * dt);
+      }
+      if (input.keys.has("s") || input.keys.has("arrowdown")) {
+        rig.speedSetting = Math.max(0.4, rig.speedSetting - 0.6 * dt);
+      }
+
+      const effectiveMax = rig.maxRotationSpeed * rig.speedSetting;
+
       if (accelInput !== 0) {
-        rig.rotationSpeed += accelInput * rig.acceleration * dt;
+        rig.rotationSpeed += accelInput * rig.acceleration * rig.speedSetting * dt;
       } else if (!input.pointer.dragging) {
         // Smooth damping when no rotation input is active
         const damp = rig.damping * dt;
@@ -861,8 +879,8 @@
 
       // Clamp to configured speed limits
       rig.rotationSpeed = Math.max(
-        -rig.maxRotationSpeed,
-        Math.min(rig.maxRotationSpeed, rig.rotationSpeed)
+        -effectiveMax,
+        Math.min(effectiveMax, rig.rotationSpeed)
       );
 
       if (Math.abs(rig.rotationSpeed) > 0.01) {
@@ -872,9 +890,35 @@
       rig.angle += rig.rotationSpeed * dt;
       updateDrumPhysics(dt);
 
+      // Compute alignment between player collector and nearest centrifuge drum
+      let minAngleDiff = Math.PI;
+      for (let i = 0; i < rig.drumCount; i++) {
+        const drumAngle = rig.angle + (i * Math.PI * 2) / rig.drumCount;
+        let diff = Math.abs(Math.atan2(
+          Math.sin(state.player.angle - drumAngle),
+          Math.cos(state.player.angle - drumAngle)
+        ));
+        if (diff < minAngleDiff) minAngleDiff = diff;
+      }
+      rig.alignmentQuality = Math.max(0, 1 - minAngleDiff / (Math.PI / 4));
+
       for (const ring of rig.collectorRings) {
         if (ring.glowTimer > 0) ring.glowTimer = Math.max(0, ring.glowTimer - dt);
         if (ring.warningTimer > 0) ring.warningTimer = Math.max(0, ring.warningTimer - dt);
+      }
+
+      // Central pressure dynamics: overspeed + alignment quality
+      const overspeedThreshold = rig.maxRotationSpeed * 0.82;
+      if (Math.abs(rig.rotationSpeed) > overspeedThreshold) {
+        state.pressure = Math.min(100, state.pressure + 11 * dt);
+      } else {
+        state.pressure = Math.max(0, state.pressure - 5.5 * dt);
+      }
+
+      if (rig.alignmentQuality >= 0.65) {
+        state.pressure = Math.max(0, state.pressure - 3.5 * dt);
+      } else if (rig.alignmentQuality < 0.35) {
+        state.pressure = Math.min(100, state.pressure + 3.0 * dt);
       }
     } else {
       rig.angle += 0.35 * rig.rotationDirection * dt;
@@ -933,7 +977,7 @@
 
     handleCollisions();
 
-    if (state.stability <= 0) {
+    if (state.stability <= 0 || state.pressure >= 100) {
       transitionTo(SCREENS.GAME_OVER);
     } else if (state.score >= lvl.targetScore) {
       transitionTo(SCREENS.LEVEL_COMPLETE);
@@ -1278,33 +1322,53 @@
     ctx.save();
     ctx.translate(CENTER_X, CENTER_Y);
 
+    const p = Math.max(0, Math.min(100, state.pressure));
+    const ratio = p / 100;
+    const isCritical = p >= 80;
+    const pulse = isCritical ? 0.55 + 0.45 * Math.sin(state.pulsePhase * 3.2) : 1;
+
     // Outer gauge housing
-    ctx.fillStyle = "rgba(5, 12, 28, 0.92)";
-    ctx.strokeStyle = "#00e5ff";
-    ctx.lineWidth = 2;
+    ctx.fillStyle = "rgba(5, 12, 28, 0.94)";
+    ctx.strokeStyle = isCritical ? `rgba(239, 68, 68, ${pulse})` : "#00e5ff";
+    ctx.lineWidth = isCritical ? 3 : 2;
     ctx.beginPath();
     ctx.arc(0, 0, 52, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Pressure arc
-    const ratio = Math.max(0, Math.min(1, state.stability / 100));
-    const gaugeColor = ratio > 0.45 ? "#00e5ff" : "#ff8c00";
+    // Background zone arcs: Green (0-50%), Yellow (50-80%), Red (80-100%)
+    const startA = -Math.PI * 0.75;
+    const totalA = Math.PI * 1.5;
+    const zones = [
+      { from: 0, to: 0.5, color: "rgba(34, 197, 94, 0.25)" },
+      { from: 0.5, to: 0.8, color: "rgba(234, 179, 8, 0.25)" },
+      { from: 0.8, to: 1.0, color: "rgba(239, 68, 68, 0.3)" }
+    ];
+    for (const z of zones) {
+      ctx.strokeStyle = z.color;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 40, startA + totalA * z.from, startA + totalA * z.to);
+      ctx.stroke();
+    }
+
+    // Active pressure arc
+    const gaugeColor = p < 50 ? "#22c55e" : p < 80 ? "#eab308" : "#ef4444";
     ctx.strokeStyle = gaugeColor;
     ctx.shadowColor = gaugeColor;
-    ctx.shadowBlur = 12;
-    ctx.lineWidth = 5;
+    ctx.shadowBlur = isCritical ? 18 * pulse : 12;
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.arc(0, 0, 40, -Math.PI * 0.75, -Math.PI * 0.75 + Math.PI * 1.5 * ratio);
+    ctx.arc(0, 0, 40, startA, startA + totalA * ratio);
     ctx.stroke();
 
     ctx.shadowBlur = 0;
     ctx.textAlign = "center";
-    ctx.fillStyle = "#eafaff";
+    ctx.fillStyle = isCritical ? "#fecaca" : "#eafaff";
     ctx.font = "bold 15px Consolas, monospace";
-    ctx.fillText(`${state.stability}%`, 0, 5);
-    ctx.fillStyle = "rgba(180, 235, 255, 0.75)";
-    ctx.font = "9px Consolas, monospace";
+    ctx.fillText(`${Math.round(p)}%`, 0, 5);
+    ctx.fillStyle = gaugeColor;
+    ctx.font = "bold 9px Consolas, monospace";
     ctx.fillText("PRESSURE", 0, 20);
 
     ctx.restore();
@@ -1373,13 +1437,24 @@
       const dx = Math.cos(theta) * rig.drumOrbitRadius;
       const dy = Math.sin(theta) * rig.drumOrbitRadius;
 
-      // Axis spoke
-      ctx.strokeStyle = "rgba(0, 229, 255, 0.35)";
+      // Axis spoke + alignment guide beam toward outer collector rings
+      const aligned = rig.alignmentQuality >= 0.65;
+      ctx.strokeStyle = aligned ? "rgba(34, 197, 94, 0.45)" : "rgba(0, 229, 255, 0.35)";
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(dx, dy);
       ctx.stroke();
+
+      ctx.save();
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = aligned ? "rgba(34, 197, 94, 0.55)" : "rgba(255, 140, 0, 0.32)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(dx, dy);
+      ctx.lineTo(Math.cos(theta) * 332, Math.sin(theta) * 332);
+      ctx.stroke();
+      ctx.restore();
 
       // Rotating density drum
       ctx.save();
@@ -1530,16 +1605,21 @@
     ctx.fillStyle = "#ff8c00";
     ctx.fillText(`HEAVY: ${state.collectedCounts.heavy}`, 220, 189);
 
-    if (state.stability <= 40) {
+    if (state.pressure >= 80) {
+      const flash = 0.5 + 0.5 * Math.sin(state.pulsePhase * 4);
+      ctx.fillStyle = `rgba(239, 68, 68, ${flash})`;
+      ctx.font = "bold 14px Consolas, monospace";
+      ctx.fillText("! CRITICAL REDLINE: PRESSURE APPROACHING 100% !", CENTER_X - 195, 42);
+    } else if (state.stability <= 40) {
       ctx.fillStyle = "#ff8c00";
       ctx.font = "bold 13px Consolas, monospace";
-      ctx.fillText("! WARNING: CORE PRESSURE CRITICAL !", CENTER_X - 135, 42);
+      ctx.fillText("! WARNING: CORE STABILITY CRITICAL !", CENTER_X - 135, 42);
     }
 
     ctx.fillStyle = "rgba(180, 235, 255, 0.75)";
     ctx.font = "12px Consolas, monospace";
     ctx.textAlign = "right";
-    ctx.fillText("MOUSE / A-D: ORBIT  |  P: PAUSE  |  R: RESET", LOGICAL_WIDTH - 28, 42);
+    ctx.fillText("A/D or DRAG: ANGLE  |  W/S: SPEED  |  P: PAUSE  |  R: RESET", LOGICAL_WIDTH - 28, 42);
     ctx.restore();
 
     if (state.current === SCREENS.PAUSED) {
