@@ -101,6 +101,9 @@
     secondaryAngle: 0,
     pulsePhase: 0,
     spawnTimer: 0,
+    halfLife: 14,             // seconds for energy intensity to halve
+    decayTimer: 0,            // synchronized with gameplay dt
+    decayIntensity: 1.0,      // 0.5^(decayTimer / halfLife)
     centrifugeRig: {
       x: CENTER_X,
       y: CENTER_Y,
@@ -201,6 +204,8 @@
     state.score = 0;
     state.stability = 100;
     state.spawnTimer = 0;
+    state.decayTimer = 0;
+    state.decayIntensity = 1.0;
     state.isotopes = [];
     state.sparks = [];
     state.player.angle = 0;
@@ -782,6 +787,10 @@
       return;
     }
 
+    // Synchronize half-life decay with gameplay time
+    state.decayTimer += dt;
+    state.decayIntensity = Math.max(0.15, Math.pow(0.5, state.decayTimer / state.halfLife));
+
     if (input.keys.has("a") || input.keys.has("arrowleft")) {
       state.player.angle -= state.player.angularSpeed * dt;
       input.pointer.active = false;
@@ -1224,14 +1233,16 @@
     ctx.save();
     ctx.translate(rig.x, rig.y);
 
-    // Outer collector rings (clearly visible segmented rings)
+    // Outer collector rings (availability influenced by half-life decay)
+    const activeRoutes = state.decayIntensity >= 0.5 ? 6 : 4;
     for (let i = 0; i < 6; i++) {
       const start = (i * Math.PI) / 3 + rig.angle * 0.4;
+      const routeAvailable = i < activeRoutes;
       ctx.save();
-      ctx.shadowColor = i % 2 === 0 ? primaryGlow : "#a855f7";
-      ctx.shadowBlur = 12;
-      ctx.strokeStyle = i % 2 === 0 ? primaryGlow : "#a855f7";
-      ctx.lineWidth = 5;
+      ctx.shadowColor = routeAvailable ? (i % 2 === 0 ? primaryGlow : "#a855f7") : "#334155";
+      ctx.shadowBlur = routeAvailable ? 12 * state.decayIntensity : 0;
+      ctx.strokeStyle = routeAvailable ? (i % 2 === 0 ? primaryGlow : "#a855f7") : "rgba(100, 116, 139, 0.3)";
+      ctx.lineWidth = routeAvailable ? 5 : 2;
       ctx.beginPath();
       ctx.arc(0, 0, rig.outerCollectorRadius, start, start + 0.68);
       ctx.stroke();
@@ -1327,11 +1338,12 @@
     renderCentrifugeRig();
     renderCentralPressureGauge();
 
-    // Mixed ore / isotope particles
+    // Mixed ore / isotope particles (modulated by half-life decay intensity)
     for (const iso of state.isotopes) {
       ctx.save();
+      ctx.globalAlpha = 0.45 + 0.55 * state.decayIntensity;
       ctx.shadowColor = iso.hue;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 14 * state.decayIntensity;
       ctx.fillStyle = iso.hue;
       ctx.beginPath();
       ctx.arc(iso.x, iso.y, iso.radius, 0, Math.PI * 2);
@@ -1374,8 +1386,8 @@
     ctx.fillStyle = "rgba(6, 16, 36, 0.82)";
     ctx.strokeStyle = "rgba(0, 229, 255, 0.38)";
     ctx.lineWidth = 1;
-    ctx.fillRect(24, 20, 305, 110);
-    ctx.strokeRect(24, 20, 305, 110);
+    ctx.fillRect(24, 20, 305, 134);
+    ctx.strokeRect(24, 20, 305, 134);
 
     ctx.fillStyle = "#00e5ff";
     ctx.font = "bold 14px Consolas, monospace";
@@ -1394,6 +1406,10 @@
       38,
       112
     );
+
+    const decayPct = Math.round(state.decayIntensity * 100);
+    ctx.fillStyle = decayPct >= 50 ? "#00e5ff" : "#ff8c00";
+    ctx.fillText(`HALF-LIFE   : ${decayPct}% (T½ ${state.halfLife}s)`, 38, 134);
 
     if (state.stability <= 40) {
       ctx.fillStyle = "#ff8c00";
