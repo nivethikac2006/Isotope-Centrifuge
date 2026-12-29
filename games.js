@@ -85,10 +85,10 @@
   });
 
   const LEVELS = [
-    { id: 1, name: "SECTOR I: ALPHA RING", targetScore: 800, speedMul: 1.0, spawnRate: 0.78, volatileChance: 0.25, color: "#00e5ff" },
-    { id: 2, name: "SECTOR II: BETA FLUX", targetScore: 1200, speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, color: "#a855f7" },
-    { id: 3, name: "SECTOR III: GAMMA CORE", targetScore: 1600, speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, color: "#ff8c00" },
-    { id: 4, name: "SECTOR IV: SINGULARITY", targetScore: 2000, speedMul: 1.8, spawnRate: 0.4, volatileChance: 0.5, color: "#ff4d6d" }
+    { id: 1, name: "TUTORIAL: TRAINING LAB", isTutorial: true, targetScore: 500, speedMul: 0.75, spawnRate: 1.05, volatileChance: 0, color: "#22c55e" },
+    { id: 2, name: "SECTOR I: ALPHA RING", isTutorial: false, targetScore: 800, speedMul: 1.0, spawnRate: 0.78, volatileChance: 0.25, color: "#00e5ff" },
+    { id: 3, name: "SECTOR II: BETA FLUX", isTutorial: false, targetScore: 1200, speedMul: 1.25, spawnRate: 0.62, volatileChance: 0.34, color: "#a855f7" },
+    { id: 4, name: "SECTOR III: GAMMA CORE", isTutorial: false, targetScore: 1600, speedMul: 1.5, spawnRate: 0.5, volatileChance: 0.42, color: "#ff8c00" }
   ];
 
   const state = {
@@ -920,6 +920,11 @@
       } else if (rig.alignmentQuality < 0.35) {
         state.pressure = Math.min(100, state.pressure + 3.0 * dt);
       }
+
+      // Keep pressure low in Tutorial Level
+      if ((LEVELS[state.currentLevel - 1] || LEVELS[0]).isTutorial) {
+        state.pressure = Math.min(35, state.pressure);
+      }
     } else {
       rig.angle += 0.35 * rig.rotationDirection * dt;
     }
@@ -1620,6 +1625,23 @@
     ctx.font = "12px Consolas, monospace";
     ctx.textAlign = "right";
     ctx.fillText("A/D or DRAG: ANGLE  |  W/S: SPEED  |  P: PAUSE  |  R: RESET", LOGICAL_WIDTH - 28, 42);
+
+    if ((LEVELS[state.currentLevel - 1] || LEVELS[0]).isTutorial) {
+      ctx.fillStyle = "rgba(6, 16, 36, 0.86)";
+      ctx.strokeStyle = "rgba(34, 197, 94, 0.65)";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(CENTER_X - 340, LOGICAL_HEIGHT - 64, 680, 44);
+      ctx.strokeRect(CENTER_X - 340, LOGICAL_HEIGHT - 64, 680, 44);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#86efac";
+      ctx.font = "bold 13px Consolas, monospace";
+      ctx.fillText(
+        "TUTORIAL: Use A/D or Drag to spin • W/S for speed • Align green beams to separate ores!",
+        CENTER_X,
+        LOGICAL_HEIGHT - 37
+      );
+    }
     ctx.restore();
 
     if (state.current === SCREENS.PAUSED) {
